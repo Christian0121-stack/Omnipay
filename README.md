@@ -1,6 +1,6 @@
 # OmniPay SMS Relay
 
-OmniPay lets a user send a Stellar Testnet payment by plain SMS, with no internet connection on the sender's phone. An Android phone running the [android-sms-gateway](https://docs.sms-gate.app) app receives the SMS and forwards it to this server through a webhook. The server validates the request, executes the XLM payment on Stellar Testnet, records the settlement through a Soroban smart contract, tracks every step in Firestore for the monitoring dashboard, and texts a confirmation back.
+OmniPay lets a user send a Stellar Testnet payment by plain SMS, with no internet connection on the sender's phone. An Android phone running the [android-sms-gateway](https://docs.sms-gate.app) app receives the SMS and forwards it to this server through a webhook. The server validates the request, settles the XLM payment and records it in a single Soroban contract call on Stellar Testnet, tracks every step in Firestore for the monitoring dashboard, and texts a confirmation back.
 
 The same Express service also serves the OmniPay web app (PWA) and the admin monitoring dashboard, so the app and the relay always run the same version.
 
@@ -16,8 +16,8 @@ Phone (no internet) --SMS--> Gateway phone (android-sms-gateway)
 
 | Contract | Role | Stellar Expert |
 |---|---|---|
-| v1 `CCR4IAHHPOKX6SEM2ED5N5AKIO4QRBEJ7AA5UH4LZYBUTRAIH7XTD6TH` | Live relay and app, where user settlements are recorded | [View activity](https://stellar.expert/explorer/testnet/contract/CCR4IAHHPOKX6SEM2ED5N5AKIO4QRBEJ7AA5UH4LZYBUTRAIH7XTD6TH) |
-| v2 `CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM` | Sprint 2 contract, Week 1 deliverable | [View activity](https://stellar.expert/explorer/testnet/contract/CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM) |
+| v1 `CCR4IAHHPOKX6SEM2ED5N5AKIO4QRBEJ7AA5UH4LZYBUTRAIH7XTD6TH` | Earlier relay contract, used when `SETTLEMENT_MODE=v1` | [View activity](https://stellar.expert/explorer/testnet/contract/CCR4IAHHPOKX6SEM2ED5N5AKIO4QRBEJ7AA5UH4LZYBUTRAIH7XTD6TH) |
+| v2 `CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM` | Live relay and app, default settlement path since Sprint 2, Week 2 | [View activity](https://stellar.expert/explorer/testnet/contract/CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM) |
 
 Network: Testnet. Test XLM only, no real money.
 
@@ -25,15 +25,18 @@ Network: Testnet. Test XLM only, no real money.
 
 | | |
 |---|---|
-| GitHub repository (Sprint 2, Week 1 branch) | https://github.com/Christian0121-stack/Omnipay/tree/sprint-2-week-1 |
+| GitHub repository (Sprint 2, Week 2 branch) | https://github.com/Christian0121-stack/Omnipay/tree/sprint-2-week-2 |
 | Render (web hosting / backend server) | https://omnipay-m6hl.onrender.com |
 | Render monitoring dashboard | https://omnipay-m6hl.onrender.com/admin |
 | GoDaddy (domain name) | https://omnipay.website/ |
 | Custom domain monitoring dashboard | https://omnipay.website/admin |
 | Health check | https://omnipay.website/health |
 | Soroban contract v2 (Testnet, Sprint 2) | [`CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM`](https://stellar.expert/explorer/testnet/contract/CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM) |
-| Soroban contract v1 (Testnet, used by the live relay) | [`CCR4IAHHPOKX6SEM2ED5N5AKIO4QRBEJ7AA5UH4LZYBUTRAIH7XTD6TH`](https://stellar.expert/explorer/testnet/contract/CCR4IAHHPOKX6SEM2ED5N5AKIO4QRBEJ7AA5UH4LZYBUTRAIH7XTD6TH) |
+| Soroban contract v1 (Testnet, earlier relay path) | [`CCR4IAHHPOKX6SEM2ED5N5AKIO4QRBEJ7AA5UH4LZYBUTRAIH7XTD6TH`](https://stellar.expert/explorer/testnet/contract/CCR4IAHHPOKX6SEM2ED5N5AKIO4QRBEJ7AA5UH4LZYBUTRAIH7XTD6TH) |
 | Week 1 evidence | [`docs/week1-evidence.md`](docs/week1-evidence.md) |
+| Week 2 evidence | [`docs/week2-evidence.md`](docs/week2-evidence.md) |
+| Stellar TOML (SEP-1) | https://omnipay.website/.well-known/stellar.toml |
+| TypeScript bindings for contract v2 | [`bindings/omnipay-settlement`](bindings/omnipay-settlement) |
 | SMS gateway number (send test SMS here) | `09612490625` (+63 961 249 0625) |
 
 The admin dashboard is a public page, but all of its data endpoints require the admin key. The key is given to reviewers separately and is never stored in this repository.
@@ -66,9 +69,11 @@ Four one-page guides walk a new user through the app. Follow them in this order.
 
 Instawards SOW: OmniPay v2 (THE MOON PROJECT, Christian Mendigoria and Marielle Lingad), 30-day sprint.
 
-**Sprint 2, Week 1 deliverable (this branch):** settlement contract v2 deployed on Stellar Testnet with the first atomic XLM settlements, and the Stellar CLI scripts with a deployment manifest.
+**Sprint 2, Week 1 deliverable:** settlement contract v2 deployed on Stellar Testnet with the first atomic XLM settlements, and the Stellar CLI scripts with a deployment manifest.
 
-The web app, relay and dashboard from Sprint 1 are unchanged and still run against contract v1. Contract v2 is deployed and verified separately on Testnet, see [Settlement contract v2](#settlement-contract-v2-sprint-2-week-1).
+**Sprint 2, Week 2 deliverable (this branch):** the relay and the web app settle through contract v2 in a single transaction, with fee-bump sponsorship, generated TypeScript bindings and a published `stellar.toml`.
+
+Contract v1 remains available with `SETTLEMENT_MODE=v1`. See [Settlement contract v2](#settlement-contract-v2-sprint-2).
 
 See [Status](#status) for what is done and what is still open.
 
@@ -78,8 +83,17 @@ See [Status](#status) for what is done and what is still open.
 - **Controls:** one-time `initialize`, an admin, pause and unpause, a per-payment cap, admin transfer and an in-place `upgrade`, with events for each action.
 - **Tests:** 23 contract tests covering the token transfer, atomic revert, duplicates, pause, cap, admin rules, upgrade and emitted events.
 - **Stellar CLI scripts:** repeatable scripts in `scripts/` to check the setup, build, deploy and verify a contract, and a deployment manifest in `deployments/testnet.json`.
-- **Admin dashboard updates:** the Users tab shows the day each account was created, can be filtered by it and searched by phone number in any format. The Uploads tab shows one card per user with screenshots grouped by day, a date filter, search and download.
 - **Evidence:** v2 deployed on Testnet, initialized, and three atomic XLM settlements and a rejected replay, all listed in [`docs/week1-evidence.md`](docs/week1-evidence.md).
+
+## What Sprint 2, Week 2 adds
+
+- **Single-transaction relay path:** the relay calls `settle` on contract v2, which moves the XLM and records the Request ID in one transaction. `SETTLEMENT_MODE=v2` is the default, and `SETTLEMENT_MODE=v1` restores the earlier two-step path.
+- **Fee-bump sponsorship:** with `FEE_BUMP_SECRET` set, each v2 settlement is wrapped in a fee-bump transaction and the sponsor account pays the network fee instead of the sender. If the sponsored submission is rejected, the relay submits the plain transaction.
+- **Settlement preview:** `POST /api/settlement-preview` simulates a settlement and returns the estimated fee and whether the contract would accept it, without submitting anything.
+- **TypeScript bindings:** generated from the deployed v2 contract by `scripts/12-bindings.sh` into `bindings/omnipay-settlement`.
+- **`stellar.toml`:** served at `/.well-known/stellar.toml` with CORS enabled.
+- **Tests:** 30 contract tests and 28 tests for the settlement module.
+- **Evidence:** v2 settlements through the web app and by SMS, a fee-bumped settlement and a rejected duplicate, listed in [`docs/week2-evidence.md`](docs/week2-evidence.md).
 
 ## What Week 3 added (Sprint 1)
 
@@ -98,7 +112,8 @@ See [Status](#status) for what is done and what is still open.
 - An Android phone running [android-sms-gateway](https://sms-gate.app) (local server or cloud mode) with SIM and SMS capability
 - A funded Stellar Testnet account for each OmniPay user (via [Friendbot](https://friendbot.stellar.org))
 - A Stellar Testnet account for the settlement signer, added as a signer on each user account (see `GET /api/settlement-signer`)
-- `stellar-sdk` v11 or newer when `SOROBAN_CONTRACT_ID` is set
+- `stellar-sdk` v11 or newer when `SOROBAN_CONTRACT_ID` or `SOROBAN_V2_CONTRACT_ID` is set
+- Optional: a funded Stellar Testnet account used as the fee sponsor (`FEE_BUMP_SECRET`)
 
 ## Setup
 
@@ -132,11 +147,12 @@ Set each variable once in `.env` (or in the Render dashboard). The server exits 
 | `SMS_GATEWAY_PASSWORD` | yes | Basic-auth password for the gateway. |
 | `SMS_GATEWAY_WEBHOOK_SECRET` | yes | Signing key from the gateway app (Settings, Webhooks). Used to verify the `X-Signature` and `X-Timestamp` headers on inbound webhook calls. **If empty, every webhook call is rejected.** |
 | `ADMIN_API_KEY` | for admin endpoints | Secret sent in the `x-admin-key` header to use the monitoring and audit endpoints. If unset they return `503`. |
-| `ADMIN_RESET_PASSWORD` | no | Password the dashboard sets when an admin resets a user's password. Set your own value. The user should change it after signing in. |
-| `ADMIN_RESET_PIN` | no | SMS PIN (4 to 6 digits) the dashboard sets when an admin resets a user's PIN. Set your own value. |
 | `SETTLEMENT_SIGNER_SECRET` | yes | Secret key of the settlement signer. Signs the Stellar payment and the Soroban invocation. If unset, payments cannot be settled. |
 | `SOROBAN_RPC_URL` | no | Default `https://soroban-testnet.stellar.org`. |
-| `SOROBAN_CONTRACT_ID` | for Soroban | Settlement contract address (starts with `C`). If empty, payments settle on Horizon only and a startup warning is shown. |
+| `SOROBAN_CONTRACT_ID` | for `SETTLEMENT_MODE=v1` | Contract v1 address (starts with `C`). If empty in v1 mode, payments settle on Horizon only and a startup warning is shown. |
+| `SETTLEMENT_MODE` | no | `v2` or `v1`. `v2` (default) settles and records in one transaction through contract v2. `v1` uses the earlier two-step path. |
+| `SOROBAN_V2_CONTRACT_ID` | no | Contract v2 address used when `SETTLEMENT_MODE=v2`. Defaults to `CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM`. |
+| `FEE_BUMP_SECRET` | no | Secret key of the fee sponsor account. When set, v2 settlements are wrapped in a fee-bump transaction paid by this account. When unset, the sender pays the network fee. |
 | `SOROBAN_SETTLE_FUNCTION` | no | Contract function used for settlement. Default `settle`. |
 | `SOROBAN_POLL_ATTEMPTS` | no | Confirmation polling attempts. Default `30`. |
 | `SOROBAN_POLL_INTERVAL_MS` | no | Delay between polling attempts. Default `1000`. |
@@ -229,9 +245,10 @@ Full request and response details, error codes and examples are in [API_DOCUMENT
 |---|---|---|---|
 | `GET` | `/health` | Public | Firestore, Horizon and Soroban status with latency. `200` when all pass, `503` otherwise. |
 | `GET` | `/api/settlement-signer` | Public | Settlement signer public key and network passphrase. |
+| `GET` | `/.well-known/stellar.toml` | Public | SEP-1 stellar.toml (plain text, CORS enabled). |
 | `GET` | `/admin` | Public page | Monitoring dashboard. Its data calls need the admin key. |
 | `POST` | `/webhook/sms-received` | Gateway HMAC | Inbound SMS from the Android gateway. |
-| `POST` | `/api/send` | Signature + PIN | Signed API payment. Returns `txHash` and `sorobanTxHash`. The web app's send flow uses this endpoint. |
+| `POST` | `/api/send` | Signature + PIN | Signed API payment. Returns `txHash` and `sorobanTxHash` (the same hash in v2 mode). The web app's send flow uses this endpoint. |
 | `POST` | `/api/submit-payment` | Signed XDR | Relays a payment the client already signed as a Stellar transaction (used by the Freighter path of the web app). |
 | `POST` | `/dev/simulate-sms` | Localhost only | Simulates an inbound SMS without a gateway. |
 | `GET` | `/api/relay-transactions` | `x-admin-key` | Latest relay records (`?status=`, `?limit=` up to 200). |
@@ -239,13 +256,9 @@ Full request and response details, error codes and examples are in [API_DOCUMENT
 | `GET` | `/api/relay-transactions/:id` | `x-admin-key` | One relay record with full status history. |
 | `GET` | `/api/replay-audit/:requestId` | `x-admin-key` | Status, settlements (0 or 1), replay count and original transaction hash for a Request ID. |
 | `POST` | `/api/reconcile-balance/:userId` | `x-admin-key` | Overwrites the user's Firestore `xlmBalance` with the live Stellar balance. |
-| `GET` | `/api/admin/users` | `x-admin-key` | Users for the dashboard Users tab. |
-| `GET` | `/api/admin/users/:id` | `x-admin-key` | One user with sign-in details and payment history. |
-| `GET` | `/api/admin/lookup?q=` | `x-admin-key` | Finds a relay record by payment or contract transaction hash. |
-| `POST` | `/api/admin/users/:id/reset-password`, `reset-pin`, `reset-wallet`, `update-contact` | `x-admin-key` | Account recovery and contact corrections. |
-| `GET` | `/api/admin/support-uploads` and `/:id` | `x-admin-key` | Screenshots sent from Help & Support, for the Uploads tab. |
 | `GET` | `/api/my-transactions` | Firebase token | The signed-in user's own relay records (latest 200). |
 | `GET` | `/api/my-transactions/stream` | Firebase token | Live stream of the user's records (max 3 per user). |
+| `POST` | `/api/settlement-preview` | Firebase token | Simulates a settlement and returns the estimated fee and the expected outcome. Needs `SETTLEMENT_MODE=v2`. |
 
 `/api/send` example. The `timestamp`, `nonce`, `requestId` and `signature` values are placeholders. Generate real ones with `sign-sms.js --json` (a real timestamp must be within 5 minutes of the server clock).
 
@@ -284,7 +297,7 @@ curl -X POST -u "$SMS_GATEWAY_USERNAME:$SMS_GATEWAY_PASSWORD" \
 
 The webhook URL must be an HTTPS address reachable by the gateway.
 
-## Settlement contract v2 (Sprint 2, Week 1)
+## Settlement contract v2 (Sprint 2)
 
 | | |
 |---|---|
@@ -294,8 +307,9 @@ The webhook URL must be an HTTPS address reachable by the gateway.
 | Wasm hash | `f002a6599adfd944cd983a401ff4a594aa8481d398f508a4e6d79d863178bf6d` |
 | Version | 0.2.0 (`version()` returns the contract version) |
 | Source | [`contract/src/lib.rs`](contract/src/lib.rs) |
-| Tests | [`contract/src/test.rs`](contract/src/test.rs) (23 tests) |
+| Tests | [`contract/src/test.rs`](contract/src/test.rs) (30 tests) |
 | Deployment manifest | [`deployments/testnet.json`](deployments/testnet.json) |
+| TypeScript bindings | [`bindings/omnipay-settlement`](bindings/omnipay-settlement) |
 
 v2 settles and records in one transaction. `settle` calls the token contract (the native XLM Stellar Asset Contract on Testnet) to transfer from the payer to the recipient, then stores the record. The two steps succeed or fail together.
 
@@ -325,7 +339,9 @@ Events: `init`, `paused`, `unpaused`, `cap_set`, `admin_set`, `upgraded` and `se
 
 **Verified on Testnet:** the contract was initialized and three settlements (`week1-test-001`, `week1-test-002`, `week1-test-003`) moved XLM from one account to another through the native token contract. A repeated Request ID was rejected with `AlreadyRecorded`. All links are in [`docs/week1-evidence.md`](docs/week1-evidence.md).
 
-**Current status:** the live relay still calls contract v1 below. Contract v2 has been deployed and exercised directly with the CLI scripts, and the relay has not been switched to it yet.
+**Verified through the relay (Week 2):** a payment from the web app and a payment by SMS were each settled by one `settle` transaction on v2, and a fee-bumped settlement was paid for by the sponsor account. A repeated Request ID was rejected by the relay and by the contract (`Error(Contract, #2)`). All hashes are in [`docs/week2-evidence.md`](docs/week2-evidence.md).
+
+**Current status:** the live relay and the web app settle through contract v2 by default. Contract v1 below is used only when `SETTLEMENT_MODE=v1`.
 
 ### Stellar CLI scripts
 
@@ -339,27 +355,22 @@ Run the scripts from inside the `scripts/` folder. They use the Stellar CLI and 
 | `02-deploy.sh` | Uploads and deploys the wasm, then records the result in the manifest. |
 | `03-manifest.sh` | Adds or updates an entry in `deployments/testnet.json`. |
 | `04-verify-existing.sh` | Checks that the contracts listed in the manifest exist on Testnet. |
-| `05-invoke.sh` | Invokes a contract function. It still uses the v1 `settle` arguments. |
-| `06-admin.sh` | Admin calls on the v2 contract: config, version, pause, unpause and set-cap. |
-| `07-verify-deployment.sh` | Read-only check that the v2 contract on Testnet matches the manifest: contract ID, `version()` and `config()`. |
-| `08-status.sh` | Read-only status of the deployment. |
-| `09-demo.sh` | Read-only demo that calls the contract's read functions. |
-| `10-export-evidence.sh` | Exports the contract ID, version, config and explorer links as a draft for `docs/week1-evidence.md`. |
+| `05-invoke.sh` | Invokes `get`, `simulate` or `settle` on contract v2. `simulate` runs the call without submitting a transaction. |
+| `00-preflight.sh` | Runs the preflight checks before a build or deploy. |
 | `11-links.sh` | Prints Stellar Expert links for the contracts and transactions in the manifest. |
-| `check-all.sh` | Local checks to run before a commit: shell syntax of every script and manifest validation. `--with-tests` also runs `cargo test`. Sends nothing to the network. |
-| `validate-manifest.js` | Validates `deployments/testnet.json`: network, passphrase, RPC URL, contract IDs and Wasm hashes. |
-| `lib.sh` | Shared helper functions used by the other scripts. |
+| `12-bindings.sh` | Generates the TypeScript bindings for contract v2 into `bindings/omnipay-settlement`. |
 
 ```bash
 cd scripts
 ./00-check.sh
 ./01-build.sh && ./02-deploy.sh
-./check-all.sh
 ```
 
 Use `&&` between the build and the deploy so a failed build never reaches the deploy step.
 
-## Soroban settlement contract (v1, used by the live relay)
+## Soroban settlement contract (v1, earlier relay path)
+
+The relay uses this contract only when `SETTLEMENT_MODE=v1`. The default path is contract v2 above.
 
 | | |
 |---|---|
@@ -381,7 +392,7 @@ The contract keeps an on-chain record of each settlement, keyed by `request_id`.
 
 `request_id` is the signed Request ID from the SMS or API request.
 
-### Relay behavior
+### Relay behavior (v1 mode)
 
 | Item | Behavior |
 |---|---|
@@ -390,7 +401,7 @@ The contract keeps an on-chain record of each settlement, keyed by `request_id`.
 | Confirmation | `getTransaction` is polled up to 30 times at 1 s until `SUCCESS`. `FAILED` and timeout are not retried (`soroban-transaction-failed`, `soroban-confirmation-timeout`). |
 | Stored on the relay record | `txHash` (XLM payment), `sorobanTxHash` (contract call), `sorobanContractId`, `sorobanRecordStatus`. |
 
-### Settlement order review
+### Settlement order review (v1 mode)
 
 | Case | Result |
 |---|---|
@@ -405,7 +416,7 @@ The full review is in [`docs/SETTLEMENT_ORDER_REVIEW.md`](docs/SETTLEMENT_ORDER_
 
 ```bash
 cd contract
-cargo test                  # 23 tests (v2)
+cargo test                  # 30 tests (v2)
 stellar contract build
 stellar keys generate deployer --network testnet --fund
 stellar contract deploy --wasm target/wasm32v1-none/release/omnipay_settlement.wasm \
@@ -433,6 +444,8 @@ RECEIVED -> VALIDATION_FAILED (terminal, nothing sent to Stellar)
 
 Each document keeps the full `statusHistory` with timestamps and a failure `detail`. When Soroban is enabled the document also stores `sorobanTxHash`, `sorobanContractId` and `sorobanRecordStatus` (`recorded` or `failed`).
 
+In v2 mode the payment and the contract record are one transaction, so `txHash` and `sorobanTxHash` hold the same hash. The document also stores `settlementPath: "v2-atomic"` and `feeBumped`, and `feeSponsor` when a sponsor account paid the fee.
+
 A `SEND` from a phone number with no linked account is recorded as `validation_failed` with detail `unknown-sender` and shown on the dashboard with a "No linked account" badge. No SMS is sent back to that number.
 
 ## Monitoring dashboard
@@ -451,10 +464,6 @@ A `SEND` from a phone number with no linked account is recorded as `validation_f
 | Request card | Amount, sender to recipient, status pill, channel badge, five-stage tracker (Received, Validated, Submitted, Confirmed, Settled) and a readable rejection reason. |
 | Details view | Relay ID, sender and recipient, phone, signature result, Request ID, nonce, received time, full status timeline, and Explorer links for the Payment TX and Contract TX. |
 | Replay audit | Enter a Request ID to see status, channel, settlements (0 or 1), replay count, last replay time and channel, and a link to the original transaction. |
-| Users tab | Registered users with search by name, username, email, wallet, transaction hash or phone number in any format (`09...`, `+63...` or `639...`). **Member since** shows the day the account was created and filters the list by All, Today or a date range. Each user opens a profile with account, wallet, security and payment history, contact edits and account recovery. |
-| Uploads tab | Screenshots sent from Help & Support. One card per user, with search by name or username and a date filter (All, Today or a date range). A card opens that user's screenshots grouped by day. Each image opens full size with Previous, Next and Download. |
-
-The Users and Uploads tabs use the admin endpoints listed in [API_DOCUMENTATION.md](API_DOCUMENTATION.md#5-monitoring-dashboard-endpoints-admin).
 
 ### User view (app History screen)
 
@@ -478,14 +487,15 @@ The **Transaction Monitoring** screen of the web app reads `GET /api/my-transact
 ## Tests
 
 ```bash
-npm test                            # 27 offline signature tests (Jest)
+npm test                            # offline Jest suites: relay, settlement and signature tests
 npm run test:live                   # 5 live relay tests (needs a running server, see below)
 node server.js --replay-check       # replay harness, writes replay-evidence.json
 node server.js --proof-check        # signed settlement proof with Explorer links, writes proof-evidence.json
-cd contract && cargo test           # Soroban contract v2 tests (23)
+cd contract && cargo test           # Soroban contract v2 tests (30)
 ```
 
-- **`Signature.test.js` (offline, 27 tests):** payload format (field order, `OMNIPAY-v1` prefix, 7-decimal amount, determinism), valid signatures, tampering of amount, recipient, sender, nonce and request ID, wrong key and flipped signature byte, timestamp window (inside, at the edge, expired, future, non-numeric), and malformed input (missing fields, `|` in a field, non-numeric amount, invalid public key, wrong-length or non-base64 signature). Last recorded run: 27 passed, 5 skipped, 32 total.
+- **`Signature.test.js` (offline):** payload format (field order, `OMNIPAY-v1` prefix, 7-decimal amount, determinism), valid signatures, tampering of amount, recipient, sender, nonce and request ID, wrong key and flipped signature byte, timestamp window (inside, at the edge, expired, future, non-numeric), and malformed input (missing fields, `|` in a field, non-numeric amount, invalid public key, wrong-length or non-base64 signature).
+- **`Settlement.test.js` (offline, 28 tests):** the single `settle` call (argument order and signing), contract error mapping, submit retries, failure and timeout handling, fee-bump wrapping with the sponsor as fee source, the fallback when the sponsored submission is rejected, and the settlement preview. Last recorded `npm test` run: 112 passed, 5 skipped, 117 total.
 - **Live SMS relay tests (5 tests):** enabled with `RUN_LIVE_SMS_TESTS=true` and run against a running server through `/dev/simulate-sms`, so the server must be local. They use a wrong PIN with valid signatures so no funds move. Required variables: `TEST_SENDER_PHONE`, `TEST_SENDER_ID`, `TEST_SENDER_SECRET`, `TEST_RECIPIENT`, `ADMIN_API_KEY` (optional: `TEST_SERVER_URL`, `TEST_WRONG_PIN`). Cases: unsigned `SEND`, tampered signature, expired timestamp, replayed request ID, reused nonce.
 - **`--replay-check`:** one original request, three replays and a nonce reuse through the claim logic, with seven checks (original accepted, replays rejected, nonce reuse rejected, single settlement, single transaction hash, balance unchanged, replay attempts recorded). Expect `RESULT: PASS`.
 - **`--proof-check`:** requires `TEST_SENDER_ID`, `TEST_SENDER_SECRET`, `TEST_SENDER_PIN` and `TEST_RECIPIENT` (optional: `TEST_RECIPIENT_PUBLIC`, `TEST_AMOUNT`, `TEST_UNAUTHORIZED_ID`, `PROOF_SETTLE_WAIT_MS`). Runs a signed `/api/send` success case, a Soroban idempotency case and no-settlement cases, and prints Testnet Explorer links.
@@ -513,6 +523,7 @@ The end-to-end test cases E1 to E9 against the deployed server are listed in [AP
 4. Open https://omnipay.website/ to see the web application. The connection badge shows Online or Offline.
 5. Open https://omnipay.website/health to see Firestore, Horizon and Soroban status.
 6. Open [`docs/week1-evidence.md`](docs/week1-evidence.md) and follow the links to contract v2 and its three settlement transactions on Stellar Expert.
+7. Open [`docs/week2-evidence.md`](docs/week2-evidence.md) for the v2 relay settlements, the fee-bumped settlement and the duplicate rejection, and open https://omnipay.website/.well-known/stellar.toml.
 
 **Real SMS test:** first, while online, save the recipient under **Settings, Contacts**. Then, in the app open **Send via SMS**, enter the recipient, amount and SMS PIN, tap **Sign & Prepare SMS**, then send the prepared message to `09612490625`. The relay server and the gateway phone must be online, so coordinate a test window with the builders.
 
@@ -537,12 +548,11 @@ Firestore holds application state only. The Stellar Testnet is the authoritative
 
 ```
 .
-├── .github/
-│   └── workflows/
-│       └── ci.yml         # Checks script syntax and the manifest on push
 ├── server.js              # SMS Relay + backend logic + Soroban/Stellar settlement
 ├── Signature.js           # Signed payload format and Ed25519 verification
 ├── Relay.js               # Request ID and nonce claim (replay protection)
+├── Settlement.js          # Contract v2 single-transaction settlement, fee-bump and preview
+├── Settlement.test.js     # Settlement module unit tests
 ├── Signature.test.js      # Signature unit tests and live SMS relay tests
 ├── babel.config.js        # Babel preset for Jest
 ├── sign-sms.js            # Helper: builds signed SMS lines and /api/send bodies
@@ -552,11 +562,14 @@ Firestore holds application state only. The Stellar Testnet is the authoritative
 │   └── src/
 │       ├── lib.rs
 │       └── test.rs
-├── scripts/               # Stellar CLI scripts (check, build, deploy, manifest, verify, invoke, admin, status, demo, evidence, links, check-all)
+├── scripts/               # Stellar CLI scripts (check, build, deploy, manifest, verify, invoke, bindings)
 ├── deployments/
 │   └── testnet.json       # Deployment manifest (contract IDs, wasm hashes, transactions)
+├── bindings/
+│   └── omnipay-settlement/  # Generated TypeScript bindings for contract v2
 ├── docs/
 │   ├── week1-evidence.md  # Sprint 2, Week 1 evidence
+│   ├── week2-evidence.md  # Sprint 2, Week 2 evidence
 │   ├── SETTLEMENT_ORDER_REVIEW.md
 │   └── images/            # User guide pages used in this README
 │       ├── 01-register.png
@@ -567,7 +580,7 @@ Firestore holds application state only. The Stellar Testnet is the authoritative
 │   ├── index.html         # OmniPay web app
 │   ├── script.js          # App logic, Firebase Auth + Firestore client, SMS signing, offline mode
 │   ├── styles.css
-│   ├── admin.html         # Monitoring dashboard (relay requests, users, uploads)
+│   ├── admin.html         # Monitoring dashboard
 │   ├── admin.js
 │   ├── sw.js              # Service worker (offline support)
 │   └── manifest.webmanifest
@@ -579,17 +592,26 @@ Firestore holds application state only. The Stellar Testnet is the authoritative
 
 ## Status
 
+**Sprint 2, Week 2** - Relay cutover to the single-transaction path, fee-bump sponsorship, TypeScript bindings and stellar.toml.
+
+- [x] 30 contract tests passing
+- [x] Relay and web app settle through contract v2 by default (`SETTLEMENT_MODE=v2`), with v1 available as a fallback
+- [x] Fee-bump sponsorship (`FEE_BUMP_SECRET`) and a fee-bumped settlement on Testnet
+- [x] `POST /api/settlement-preview` endpoint (not yet shown in the app)
+- [x] Generated TypeScript bindings in `bindings/omnipay-settlement`
+- [x] `stellar.toml` served at `/.well-known/stellar.toml`
+- [x] Evidence recorded in `docs/week2-evidence.md`
+
 **Sprint 2, Week 1** - Settlement contract v2 on Stellar Testnet, first atomic XLM settlements, and Stellar CLI scripts with a deployment manifest.
 
 - [x] Stellar CLI scripts in `scripts/` and deployment manifest in `deployments/testnet.json`
-- [x] Local checks (`check-all.sh` and the manifest validator), run on every push by a CI workflow
 - [x] Settlement contract v2 with token transfer through the Stellar Asset Contract, atomic settle and record, admin controls, pause, cap, events and upgrade
 - [x] 23 contract tests passing
 - [x] Contract v2 deployed and initialized on Stellar Testnet (`CB6MGNV7...3TPAM`)
 - [x] Three atomic XLM settlements verified on Stellar Expert, and a repeated Request ID rejected
 - [x] Evidence recorded in `docs/week1-evidence.md`
 
-**Not yet switched:** the live relay, web app and dashboard still use contract v1. The v1 notes below describe what the live system does today.
+**Settlement path:** the live relay, web app and dashboard settle through contract v2 by default. Contract v1 is still available with `SETTLEMENT_MODE=v1`, and the v1 notes below describe that earlier path.
 
 **Delivered in Sprint 1, Week 3:**
 
@@ -608,10 +630,10 @@ Firestore holds application state only. The Stellar Testnet is the authoritative
 
 ## Known limitations
 
-- **Contract v2 not yet used by the relay:** v2 settlements so far were sent directly with the Stellar CLI. The relay and the web app still settle through v1.
-- **`05-invoke.sh`:** it still uses the v1 `settle` arguments and does not pass a token.
+- **Settlement preview:** `POST /api/settlement-preview` is available on the server, but the app does not show it yet.
+- **Fee sponsor funds:** the sponsor account holds Testnet XLM and pays the fee of every sponsored settlement. Refill it with Friendbot when it runs low. Without a sponsor, the sender pays the network fee.
 
-- **Two-step settlement (v1, live relay):** the XLM payment and the contract record are two separate transactions. If the contract call fails after the payment settled, the record is marked `sorobanRecordStatus: failed` and the dashboard still shows the payment. The contract call is retried up to 3 times within the request. There is no deferred retry after all attempts fail.
+- **Two-step settlement (v1 mode):** the XLM payment and the contract record are two separate transactions. If the contract call fails after the payment settled, the record is marked `sorobanRecordStatus: failed` and the dashboard still shows the payment. The contract call is retried up to 3 times within the request. There is no deferred retry after all attempts fail.
 - **Server memory:** PIN lockout counters and the SMS rate limit are held in memory and reset when the Render service restarts. Request ID and nonce records stay in Firestore.
 - **Signing key:** the wallet signing key is held by the web client. A native Android SMS bridge is not part of this submission. The client hands the signed message to the phone's SMS app.
 - **PIN in SMS:** the 4 to 6 digit PIN is still sent with the signature in the SMS body (MVP-stage choice).

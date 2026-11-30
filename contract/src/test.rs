@@ -273,3 +273,89 @@ fn error_codes_keep_v1_numbers() {
     assert_eq!(Error::AlreadyRecorded as u32, 2);
     assert_eq!(Error::SameParty as u32, 3);
 }
+// ---------- edge cases ----------
+
+#[test]
+fn duplicate_request_rejected_after_unpause() {
+    let c = setup();
+    c.client.settle(&c.id("dup-1"), &c.from, &c.to, &c.token, &500);
+    c.client.pause(&c.admin);
+    c.client.unpause(&c.admin);
+    assert_eq!(
+        c.client.try_settle(&c.id("dup-1"), &c.from, &c.to, &c.token, &500),
+        Err(Ok(Error::AlreadyRecorded))
+    );
+    assert_eq!(c.tok().balance(&c.to), 500);
+    assert_eq!(c.tok().balance(&c.from), START - 500);
+}
+
+#[test]
+fn settlement_record_readable_while_paused() {
+    let c = setup();
+    c.client.settle(&c.id("view-1"), &c.from, &c.to, &c.token, &250);
+    c.client.pause(&c.admin);
+    assert!(c.client.is_settled(&c.id("view-1")));
+    assert_eq!(c.client.get(&c.id("view-1")).unwrap().amount, 250);
+}
+
+#[test]
+fn old_admin_loses_every_admin_action() {
+    let c = setup();
+    let new_admin = Address::generate(&c.env);
+    c.client.set_admin(&c.admin, &new_admin);
+    assert_eq!(c.client.try_set_cap(&c.admin, &10), Err(Ok(Error::NotAdmin)));
+    assert_eq!(c.client.try_unpause(&c.admin), Err(Ok(Error::NotAdmin)));
+    assert_eq!(
+        c.client.try_set_admin(&c.admin, &c.admin),
+        Err(Ok(Error::NotAdmin))
+    );
+    c.client.set_cap(&new_admin, &10);
+    assert_eq!(c.client.config().cap, 10);
+}
+
+#[test]
+fn cap_is_per_settlement_not_cumulative() {
+    let c = setup();
+    c.client.set_cap(&c.admin, &1_000);
+    c.client.settle(&c.id("cap-a"), &c.from, &c.to, &c.token, &1_000);
+    c.client.settle(&c.id("cap-b"), &c.from, &c.to, &c.token, &1_000);
+    assert_eq!(c.tok().balance(&c.to), 2_000);
+}
+
+#[test]
+fn rejected_over_cap_does_not_use_up_request_id() {
+    let c = setup();
+    c.client.set_cap(&c.admin, &1_000);
+    assert_eq!(
+        c.client.try_settle(&c.id("retry-1"), &c.from, &c.to, &c.token, &2_000),
+        Err(Ok(Error::OverCap))
+    );
+    assert!(!c.client.is_settled(&c.id("retry-1")));
+    c.client.settle(&c.id("retry-1"), &c.from, &c.to, &c.token, &1_000);
+    assert!(c.client.is_settled(&c.id("retry-1")));
+    assert_eq!(c.tok().balance(&c.to), 1_000);
+}
+
+#[test]
+fn failed_transfer_does_not_use_up_request_id() {
+    let c = setup();
+    let poor = Address::generate(&c.env);
+    assert!(c
+        .client
+        .try_settle(&c.id("retry-2"), &poor, &c.to, &c.token, &100)
+        .is_err());
+    assert!(!c.client.is_settled(&c.id("retry-2")));
+    StellarAssetClient::new(&c.env, &c.token).mint(&poor, &100);
+    c.client.settle(&c.id("retry-2"), &poor, &c.to, &c.token, &100);
+    assert!(c.client.is_settled(&c.id("retry-2")));
+    assert_eq!(c.tok().balance(&poor), 0);
+    assert_eq!(c.tok().balance(&c.to), 100);
+}
+
+#[test]
+fn settling_entire_balance_leaves_zero() {
+    let c = setup();
+    c.client.settle(&c.id("all"), &c.from, &c.to, &c.token, &START);
+    assert_eq!(c.tok().balance(&c.from), 0);
+    assert_eq!(c.tok().balance(&c.to), START);
+}

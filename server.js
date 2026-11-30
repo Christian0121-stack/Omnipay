@@ -75,9 +75,9 @@ const SOROBAN_POLL_INTERVAL_MS = parseInt(process.env.SOROBAN_POLL_INTERVAL_MS, 
 const SOROBAN_SEND_ATTEMPTS = parseInt(process.env.SOROBAN_SEND_ATTEMPTS, 10) || 3;
 const SOROBAN_SEND_RETRY_DELAY_MS = parseInt(process.env.SOROBAN_SEND_RETRY_DELAY_MS, 10) || 1500;
 const SOROBAN_ENABLED = Boolean(SOROBAN_CONTRACT_ID);
-const SETTLEMENT_MODE = (process.env.SETTLEMENT_MODE || 'v1').trim().toLowerCase();
+const SETTLEMENT_MODE = (process.env.SETTLEMENT_MODE || 'v2').trim().toLowerCase();
 const SETTLEMENT_V2 = SETTLEMENT_MODE === 'v2';
-const SOROBAN_V2_CONTRACT_ID = (process.env.SOROBAN_V2_CONTRACT_ID || '').trim();
+const SOROBAN_V2_CONTRACT_ID = (process.env.SOROBAN_V2_CONTRACT_ID || 'CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM').trim();
 if (!['v1', 'v2'].includes(SETTLEMENT_MODE)) {
   console.error('[startup] SETTLEMENT_MODE must be "v1" or "v2".');
   process.exit(1);

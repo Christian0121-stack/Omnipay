@@ -95,6 +95,15 @@ if (SETTLEMENT_SIGNER_SECRET) {
     log('error', 'settlement', 'SETTLEMENT_SIGNER_SECRET is not a valid Stellar secret key.');
   }
 }
+const FEE_BUMP_SECRET = (process.env.FEE_BUMP_SECRET || '').trim();
+let feeBumpKeypair = null;
+if (FEE_BUMP_SECRET) {
+  try {
+    feeBumpKeypair = StellarSdk.Keypair.fromSecret(FEE_BUMP_SECRET);
+  } catch (err) {
+    log('error', 'settlement', 'FEE_BUMP_SECRET is not a valid Stellar secret key. The sender will pay the network fee.');
+  }
+}
 const REQUIRE_SIGNED_SMS = String(process.env.REQUIRE_SIGNED_SMS || 'true').toLowerCase() === 'true';
 const ADMIN_API_KEY = process.env.ADMIN_API_KEY || '';
 const SMTP_HOST = (process.env.SMTP_HOST || '').trim();
@@ -390,6 +399,7 @@ const settlementV2 = SETTLEMENT_V2
       contractId: SOROBAN_V2_CONTRACT_ID,
       networkPassphrase: NETWORK_PASSPHRASE,
       getSigner: requireSettlementSigner,
+      getFeeBumpSigner: () => feeBumpKeypair,
       delay,
       settleFunction: SOROBAN_SETTLE_FUNCTION,
       pollAttempts: SOROBAN_POLL_ATTEMPTS,
@@ -876,14 +886,17 @@ async function executeSend({ sender, recipient, amount, mode, relayId, requestId
 
     let txHash;
     let sorobanTxHash = null;
+    let feeBumped = false;
     if (SETTLEMENT_V2) {
       try {
-        txHash = await settlementV2.settleAtomic({
+        const settled = await settlementV2.settleAtomicDetailed({
           requestId: requestId || relayId,
           from: sender.walletPublic,
           to: recipient.walletPublic,
           amount,
         });
+        txHash = settled.hash;
+        feeBumped = settled.feeBumped;
       } catch (v2Err) {
         const code = v2Err.code === 'already-settled' ? 'duplicate-request' : v2Err.code || 'settlement-failed';
         log('error', 'settlement', `Atomic settlement failed (${code}): ${v2Err.message}`);
@@ -904,6 +917,8 @@ async function executeSend({ sender, recipient, amount, mode, relayId, requestId
         sorobanContractId: SOROBAN_V2_CONTRACT_ID,
         sorobanRecordStatus: 'recorded',
         settlementPath: 'v2-atomic',
+        feeBumped,
+        ...(feeBumped ? { feeSponsor: feeBumpKeypair.publicKey() } : {}),
       });
     } else {
       txHash = await OmniPayBackend.settlePayment(sender.walletPublic, recipient.walletPublic, amount);
@@ -1305,6 +1320,28 @@ Object.keys(PWA_FILES).forEach((name) => {
     if (name === 'sw.js') res.set('Service-Worker-Allowed', '/');
     return res.sendFile(filePath);
   });
+});
+function buildStellarToml() {
+  const text = (value) => JSON.stringify(String(value));
+  const lines = ['VERSION="2.0.0"', `NETWORK_PASSPHRASE=${text(NETWORK_PASSPHRASE)}`];
+  if (feeBumpKeypair) lines.push(`ACCOUNTS=[${text(feeBumpKeypair.publicKey())}]`);
+  lines.push(
+    '',
+    '[DOCUMENTATION]',
+    'ORG_NAME="OmniPay"',
+    `ORG_URL=${text(resolveAppBaseUrl() || 'https://omnipay.website')}`,
+    'ORG_DESCRIPTION="OmniPay lets people send payments on the Stellar network by SMS when they are offline. Currently running on Stellar Testnet."'
+  );
+  return lines.join('\n') + '\n';
+}
+app.get('/.well-known/stellar.toml', (_req, res) => {
+  res.set({
+    'Content-Type': 'text/plain; charset=utf-8',
+    'Access-Control-Allow-Origin': '*',
+    'Cross-Origin-Resource-Policy': 'cross-origin',
+    'Cache-Control': 'public, max-age=300',
+  });
+  res.send(buildStellarToml());
 });
 if (fs.existsSync(PUBLIC_DIR)) {
   app.use(express.static(PUBLIC_DIR, { index: 'index.html', dotfiles: 'ignore' }));
@@ -2732,6 +2769,42 @@ app.post('/api/send', paymentEndpointLimiter, async (req, res) => {
     return res.status(500).json({ error: 'internal error', relayId });
   }
 });
+const settlementPreviewLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => `uid:${req.authUid || ipKeyGenerator(req.ip)}`,
+  message: { error: 'too many requests, please try again later' },
+});
+
+app.post('/api/settlement-preview', requireUserToken, settlementPreviewLimiter, async (req, res) => {
+  if (!settlementV2) return res.status(503).json({ error: 'preview-unavailable' });
+  const { recipientId, amount } = req.body || {};
+  if (!recipientId) return res.status(400).json({ error: 'missing required fields' });
+  const amountResult = parseStrictAmount(amount);
+  if (!amountResult.ok) return res.status(400).json({ error: 'invalid amount', reason: amountResult.reason });
+  try {
+    const senderDoc = await usersCol().doc(req.authUid).get();
+    if (!senderDoc.exists) return res.status(404).json({ error: 'account not found' });
+    const sender = { id: senderDoc.id, ...senderDoc.data() };
+    if (!sender.walletPublic) return res.status(400).json({ error: 'wallet-not-setup' });
+    const recipient = await findRecipient(String(recipientId));
+    if (!recipient || !recipient.walletPublic) return res.status(404).json({ error: 'recipient not found' });
+    if (recipient.id === sender.id) return res.json({ ok: false, code: 'self-send' });
+    if ((sender.xlmBalance || 0) < amountResult.amount) return res.json({ ok: false, code: 'insufficient-balance' });
+    const preview = await settlementV2.preview({
+      requestId: crypto.randomBytes(16).toString('hex'),
+      from: sender.walletPublic,
+      to: recipient.walletPublic,
+      amount: amountResult.amount,
+    });
+    return res.json(preview);
+  } catch (err) {
+    log('error', 'settlement', `Preview failed: ${err.message}`);
+    return res.status(502).json({ error: 'preview-failed' });
+  }
+});
 app.post('/dev/simulate-sms', async (req, res) => {
   const ip = req.socket.remoteAddress || '';
   if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip)) {
@@ -3740,6 +3813,7 @@ app.listen(PORT, () => {
   console.log(`  ${paint('90', 'Signed SMS ')} ${REQUIRE_SIGNED_SMS ? 'required' : 'optional (PIN-only accepted)'}`);
   console.log(`  ${paint('90', 'Soroban    ')} ${SOROBAN_ENABLED ? `${SOROBAN_CONTRACT_ID.slice(0, 8)}...${SOROBAN_CONTRACT_ID.slice(-4)}  ${SOROBAN_RPC_URL}` : '(contract not configured)'}`);
   console.log(`  ${paint('90', 'Settlement ')} ${SETTLEMENT_V2 ? `v2 atomic  ${SOROBAN_V2_CONTRACT_ID.slice(0, 8)}...${SOROBAN_V2_CONTRACT_ID.slice(-4)}` : 'v1 (Horizon payment, then contract record)'}`);
+  console.log(`  ${paint('90', 'Fee bump   ')} ${SETTLEMENT_V2 && feeBumpKeypair ? `sponsor ${feeBumpKeypair.publicKey().slice(0, 8)}...${feeBumpKeypair.publicKey().slice(-4)}` : 'off (sender pays the network fee)'}`);
   console.log(rule);
   console.log('');
   if (!GATEWAY_USER || !GATEWAY_PASS) {

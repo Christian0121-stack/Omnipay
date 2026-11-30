@@ -160,3 +160,88 @@ describe('settleAtomic', () => {
     expect(getTransaction).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('fee-bump sponsorship', () => {
+  const sponsor = StellarSdk.Keypair.random();
+
+  test('wraps the signed settle transaction in a fee bump paid by the sponsor', async () => {
+    const server = makeServer();
+    const result = await makeSettlement(server, { getFeeBumpSigner: () => sponsor }).settleAtomicDetailed(call);
+    expect(result).toEqual({ hash: HASH, feeBumped: true });
+
+    const submitted = server.sendTransaction.mock.calls[0][0];
+    expect(submitted).toBeInstanceOf(StellarSdk.FeeBumpTransaction);
+    expect(submitted.feeSource).toBe(sponsor.publicKey());
+    expect(submitted.innerTransaction.source).toBe(from);
+    expect(submitted.signatures).toHaveLength(1);
+    expect(submitted.innerTransaction.signatures).toHaveLength(1);
+  });
+
+  test('settleAtomic still returns only the hash', async () => {
+    const server = makeServer();
+    const hash = await makeSettlement(server, { getFeeBumpSigner: () => sponsor }).settleAtomic(call);
+    expect(hash).toBe(HASH);
+  });
+
+  test('submits the plain transaction when no sponsor is configured', async () => {
+    const server = makeServer();
+    const result = await makeSettlement(server, { getFeeBumpSigner: () => null }).settleAtomicDetailed(call);
+    expect(result.feeBumped).toBe(false);
+    expect(server.sendTransaction.mock.calls[0][0]).toBeInstanceOf(StellarSdk.Transaction);
+  });
+
+  test('falls back to the sender paying the fee when the sponsor submission is rejected', async () => {
+    const sendTransaction = jest
+      .fn()
+      .mockResolvedValueOnce({ status: 'ERROR' })
+      .mockResolvedValueOnce({ status: 'PENDING', hash: HASH });
+    const server = makeServer({ sendTransaction });
+    const result = await makeSettlement(server, { getFeeBumpSigner: () => sponsor }).settleAtomicDetailed(call);
+    expect(result).toEqual({ hash: HASH, feeBumped: false });
+    expect(sendTransaction.mock.calls[0][0]).toBeInstanceOf(StellarSdk.FeeBumpTransaction);
+    expect(sendTransaction.mock.calls[1][0]).toBeInstanceOf(StellarSdk.Transaction);
+  });
+
+  test('fails when both the sponsored and the plain submission are rejected', async () => {
+    const server = makeServer({ sendTransaction: jest.fn(async () => ({ status: 'ERROR' })) });
+    await expect(
+      makeSettlement(server, { getFeeBumpSigner: () => sponsor }).settleAtomicDetailed(call)
+    ).rejects.toMatchObject({ code: 'submit-error' });
+    expect(server.sendTransaction).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('preview', () => {
+  test('simulates the settle call without submitting it and reports the estimated fee', async () => {
+    const server = makeServer({ simulateTransaction: jest.fn(async () => ({ minResourceFee: '316195' })) });
+    const result = await makeSettlement(server).preview(call);
+    expect(result).toEqual({
+      ok: true,
+      code: null,
+      estimatedFeeStroops: '316295',
+      estimatedFeeXlm: '0.0316295',
+      sponsored: false,
+    });
+    expect(server.simulateTransaction).toHaveBeenCalledTimes(1);
+    expect(server.sendTransaction).not.toHaveBeenCalled();
+  });
+
+  test('marks the payment as sponsored when a fee sponsor is configured', async () => {
+    const server = makeServer({ simulateTransaction: jest.fn(async () => ({ minResourceFee: '0' })) });
+    const result = await makeSettlement(server, { getFeeBumpSigner: () => StellarSdk.Keypair.random() }).preview(call);
+    expect(result.sponsored).toBe(true);
+    expect(result.estimatedFeeXlm).toBe('0.0000100');
+  });
+
+  test('maps a contract rejection to its error code', async () => {
+    const server = makeServer({ simulateTransaction: jest.fn(async () => ({ error: 'HostError: Error(Contract, #2)' })) });
+    const result = await makeSettlement(server).preview(call);
+    expect(result).toMatchObject({ ok: false, code: 'already-settled' });
+  });
+
+  test('reports an unknown simulation failure', async () => {
+    const server = makeServer({ simulateTransaction: jest.fn(async () => ({ error: 'trapped' })) });
+    const result = await makeSettlement(server).preview(call);
+    expect(result).toMatchObject({ ok: false, code: 'simulation-failed', detail: 'trapped' });
+  });
+});

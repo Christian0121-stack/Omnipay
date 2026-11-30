@@ -26,12 +26,14 @@ function createSettlement({
   contractId,
   networkPassphrase,
   getSigner,
+  getFeeBumpSigner,
   delay,
   settleFunction = 'settle',
   pollAttempts = 30,
   pollIntervalMs = 1000,
   sendAttempts = 3,
   retryDelayMs = 1500,
+  feeBumpBaseFee = '1000',
 }) {
   const wait = delay || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
 
@@ -52,13 +54,13 @@ function createSettlement({
     throw fail('confirmation-timeout', 'soroban-confirmation-timeout', { txHash: hash });
   }
 
-  async function settleAtomic({ requestId, from, to, amount }) {
+  async function buildSettleTx({ requestId, from, to, amount }) {
     const server = getServer();
     const sourceAccount = await server.getAccount(from);
     const contract = new StellarSdk.Contract(contractId);
     const tokenId = StellarSdk.Asset.native().contractId(networkPassphrase);
 
-    const tx = new StellarSdk.TransactionBuilder(sourceAccount, {
+    return new StellarSdk.TransactionBuilder(sourceAccount, {
       fee: StellarSdk.BASE_FEE,
       networkPassphrase,
     })
@@ -74,6 +76,24 @@ function createSettlement({
       )
       .setTimeout(60)
       .build();
+  }
+
+  function activeFeeSigner() {
+    return typeof getFeeBumpSigner === 'function' ? getFeeBumpSigner() || null : null;
+  }
+
+  async function submit(server, envelope) {
+    let submission = await server.sendTransaction(envelope);
+    for (let attempt = 1; submission.status === 'TRY_AGAIN_LATER' && attempt < sendAttempts; attempt += 1) {
+      await wait(retryDelayMs * attempt);
+      submission = await server.sendTransaction(envelope);
+    }
+    return submission;
+  }
+
+  async function settleAtomicDetailed({ requestId, from, to, amount }) {
+    const server = getServer();
+    const tx = await buildSettleTx({ requestId, from, to, amount });
 
     let prepared;
     try {
@@ -85,20 +105,62 @@ function createSettlement({
     }
     prepared.sign(getSigner());
 
-    let submission = await server.sendTransaction(prepared);
-    for (let attempt = 1; submission.status === 'TRY_AGAIN_LATER' && attempt < sendAttempts; attempt += 1) {
-      await wait(retryDelayMs * attempt);
-      submission = await server.sendTransaction(prepared);
+    const feeSigner = activeFeeSigner();
+    let feeBumped = false;
+    let submission;
+    if (feeSigner) {
+      const bumped = StellarSdk.TransactionBuilder.buildFeeBumpTransaction(
+        feeSigner,
+        String(feeBumpBaseFee),
+        prepared,
+        networkPassphrase
+      );
+      bumped.sign(feeSigner);
+      submission = await submit(server, bumped);
+      feeBumped = submission.status !== 'ERROR';
+      if (submission.status === 'ERROR') submission = await submit(server, prepared);
+    } else {
+      submission = await submit(server, prepared);
     }
     if (submission.status === 'ERROR' || submission.status === 'TRY_AGAIN_LATER') {
       throw fail(`submit-${String(submission.status).toLowerCase().replace(/_/g, '-')}`, `soroban-submit-${String(submission.status).toLowerCase()}`);
     }
 
     await waitForConfirmation(server, submission.hash);
-    return submission.hash;
+    return { hash: submission.hash, feeBumped };
   }
 
-  return { settleAtomic };
+  async function settleAtomic(args) {
+    const result = await settleAtomicDetailed(args);
+    return result.hash;
+  }
+
+  async function preview({ requestId, from, to, amount }) {
+    const server = getServer();
+    const tx = await buildSettleTx({ requestId, from, to, amount });
+    const simulation = await server.simulateTransaction(tx);
+    const sponsored = Boolean(activeFeeSigner());
+    if (simulation.error) {
+      return {
+        ok: false,
+        code: contractErrorCode(simulation.error) || 'simulation-failed',
+        detail: String(simulation.error).slice(0, 200),
+        sponsored,
+      };
+    }
+    const stroops = BigInt(StellarSdk.BASE_FEE) + BigInt(simulation.minResourceFee || 0);
+    const whole = stroops / 10000000n;
+    const fraction = String(stroops % 10000000n).padStart(7, '0');
+    return {
+      ok: true,
+      code: null,
+      estimatedFeeStroops: stroops.toString(),
+      estimatedFeeXlm: `${whole}.${fraction}`,
+      sponsored,
+    };
+  }
+
+  return { settleAtomic, settleAtomicDetailed, preview };
 }
 
 module.exports = { createSettlement, contractErrorCode, amountToStroops, CONTRACT_ERRORS };

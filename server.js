@@ -75,6 +75,17 @@ const SOROBAN_POLL_INTERVAL_MS = parseInt(process.env.SOROBAN_POLL_INTERVAL_MS, 
 const SOROBAN_SEND_ATTEMPTS = parseInt(process.env.SOROBAN_SEND_ATTEMPTS, 10) || 3;
 const SOROBAN_SEND_RETRY_DELAY_MS = parseInt(process.env.SOROBAN_SEND_RETRY_DELAY_MS, 10) || 1500;
 const SOROBAN_ENABLED = Boolean(SOROBAN_CONTRACT_ID);
+const SETTLEMENT_MODE = (process.env.SETTLEMENT_MODE || 'v1').trim().toLowerCase();
+const SETTLEMENT_V2 = SETTLEMENT_MODE === 'v2';
+const SOROBAN_V2_CONTRACT_ID = (process.env.SOROBAN_V2_CONTRACT_ID || '').trim();
+if (!['v1', 'v2'].includes(SETTLEMENT_MODE)) {
+  console.error('[startup] SETTLEMENT_MODE must be "v1" or "v2".');
+  process.exit(1);
+}
+if (SETTLEMENT_V2 && !SOROBAN_V2_CONTRACT_ID) {
+  console.error('[startup] SETTLEMENT_MODE=v2 requires SOROBAN_V2_CONTRACT_ID.');
+  process.exit(1);
+}
 const SETTLEMENT_SIGNER_SECRET = (process.env.SETTLEMENT_SIGNER_SECRET || '').trim();
 let settlementKeypair = null;
 if (SETTLEMENT_SIGNER_SECRET) {
@@ -151,17 +162,23 @@ const relayTransactionsCol = () => db.collection('omnipay_relay_transactions');
 const horizon = new StellarSdk.Horizon.Server(HORIZON_URL);
 const SorobanRpcNamespace = StellarSdk.rpc || StellarSdk.SorobanRpc;
 let sorobanServer = null;
-if (SOROBAN_ENABLED) {
+if (SOROBAN_ENABLED || SETTLEMENT_V2) {
   if (!SorobanRpcNamespace || !StellarSdk.Contract) {
     console.error('[startup] SOROBAN_CONTRACT_ID is set but the installed stellar-sdk has no Soroban support. Upgrade stellar-sdk to v11 or newer.');
     process.exit(1);
   }
-  try {
-    StellarSdk.StrKey.decodeContract(SOROBAN_CONTRACT_ID);
-  } catch (err) {
-    console.error('[startup] SOROBAN_CONTRACT_ID is not a valid contract address (expected a value starting with C).');
-    process.exit(1);
-  }
+  [
+    ['SOROBAN_CONTRACT_ID', SOROBAN_CONTRACT_ID],
+    ['SOROBAN_V2_CONTRACT_ID', SOROBAN_V2_CONTRACT_ID],
+  ].forEach(([name, value]) => {
+    if (!value) return;
+    try {
+      StellarSdk.StrKey.decodeContract(value);
+    } catch (err) {
+      console.error(`[startup] ${name} is not a valid contract address (expected a value starting with C).`);
+      process.exit(1);
+    }
+  });
   sorobanServer = new SorobanRpcNamespace.Server(SOROBAN_RPC_URL, {
     allowHttp: SOROBAN_RPC_URL.startsWith('http://'),
   });
@@ -365,6 +382,22 @@ const OmniPayBackend = {
     return invokeSorobanSettlement(senderPublicKey, destinationPublicKey, amount, requestId);
   },
 };
+const { createSettlement } = require('./Settlement');
+const settlementV2 = SETTLEMENT_V2
+  ? createSettlement({
+      StellarSdk,
+      getServer: () => sorobanServer,
+      contractId: SOROBAN_V2_CONTRACT_ID,
+      networkPassphrase: NETWORK_PASSPHRASE,
+      getSigner: requireSettlementSigner,
+      delay,
+      settleFunction: SOROBAN_SETTLE_FUNCTION,
+      pollAttempts: SOROBAN_POLL_ATTEMPTS,
+      pollIntervalMs: SOROBAN_POLL_INTERVAL_MS,
+      sendAttempts: SOROBAN_SEND_ATTEMPTS,
+      retryDelayMs: SOROBAN_SEND_RETRY_DELAY_MS,
+    })
+  : null;
 const { buildSignedPayloadString, verifySignature, SIGNATURE_MAX_SKEW_MS } = require('./Signature');
 const { createRelay } = require('./Relay');
 const {
@@ -841,31 +874,63 @@ async function executeSend({ sender, recipient, amount, mode, relayId, requestId
   try {
     await updateRelayStatus(relayId, RELAY_STATUS.SUBMITTED);
 
-    const txHash = await OmniPayBackend.settlePayment(sender.walletPublic, recipient.walletPublic, amount);
-    await updateRelayStatus(relayId, RELAY_STATUS.CONFIRMED, { txHash });
-
+    let txHash;
     let sorobanTxHash = null;
-    if (SOROBAN_ENABLED) {
+    if (SETTLEMENT_V2) {
       try {
-        sorobanTxHash = await recordSettlementWithRetry(
-          sender.walletPublic,
-          recipient.walletPublic,
+        txHash = await settlementV2.settleAtomic({
+          requestId: requestId || relayId,
+          from: sender.walletPublic,
+          to: recipient.walletPublic,
           amount,
-          requestId || relayId
-        );
-        await updateRelayFields(relayId, {
-          sorobanTxHash,
-          sorobanContractId: SOROBAN_CONTRACT_ID,
-          sorobanRecordStatus: 'recorded',
         });
-      } catch (sorobanErr) {
-        log('error', 'soroban', `Contract record failed after payment ${txHash.slice(0, 12)}... settled: ${sorobanErr.message}`);
+      } catch (v2Err) {
+        const code = v2Err.code === 'already-settled' ? 'duplicate-request' : v2Err.code || 'settlement-failed';
+        log('error', 'settlement', `Atomic settlement failed (${code}): ${v2Err.message}`);
+        await logEvent(sender.id, '❌', `${channelNote} payment failed: ${code}`, 'error');
         await updateRelayFields(relayId, {
-          sorobanContractId: SOROBAN_CONTRACT_ID,
+          sorobanContractId: SOROBAN_V2_CONTRACT_ID,
           sorobanRecordStatus: 'failed',
-          sorobanRecordError: `soroban:${sorobanErr.message}`,
+          sorobanRecordError: `soroban:${v2Err.message}`,
+          ...(v2Err.txHash ? { txHash: v2Err.txHash } : {}),
         });
-        await logEvent(sender.id, '⚠️', `${channelNote} payment settled; contract record pending`, 'warn');
+        await updateRelayStatus(relayId, RELAY_STATUS.FAILED, { detail: code });
+        return { ok: false, code, detail: code, relayId };
+      }
+      sorobanTxHash = txHash;
+      await updateRelayStatus(relayId, RELAY_STATUS.CONFIRMED, { txHash });
+      await updateRelayFields(relayId, {
+        sorobanTxHash,
+        sorobanContractId: SOROBAN_V2_CONTRACT_ID,
+        sorobanRecordStatus: 'recorded',
+        settlementPath: 'v2-atomic',
+      });
+    } else {
+      txHash = await OmniPayBackend.settlePayment(sender.walletPublic, recipient.walletPublic, amount);
+      await updateRelayStatus(relayId, RELAY_STATUS.CONFIRMED, { txHash });
+
+      if (SOROBAN_ENABLED) {
+        try {
+          sorobanTxHash = await recordSettlementWithRetry(
+            sender.walletPublic,
+            recipient.walletPublic,
+            amount,
+            requestId || relayId
+          );
+          await updateRelayFields(relayId, {
+            sorobanTxHash,
+            sorobanContractId: SOROBAN_CONTRACT_ID,
+            sorobanRecordStatus: 'recorded',
+          });
+        } catch (sorobanErr) {
+          log('error', 'soroban', `Contract record failed after payment ${txHash.slice(0, 12)}... settled: ${sorobanErr.message}`);
+          await updateRelayFields(relayId, {
+            sorobanContractId: SOROBAN_CONTRACT_ID,
+            sorobanRecordStatus: 'failed',
+            sorobanRecordError: `soroban:${sorobanErr.message}`,
+          });
+          await logEvent(sender.id, '⚠️', `${channelNote} payment settled; contract record pending`, 'warn');
+        }
       }
     }
 
@@ -1313,7 +1378,7 @@ app.get('/health', async (_req, res) => {
   const [firestoreCheck, horizonCheck, sorobanCheck] = await Promise.all([
     checkFirestore(),
     checkHorizon(),
-    SOROBAN_ENABLED ? checkSoroban() : Promise.resolve(null),
+    sorobanServer ? checkSoroban() : Promise.resolve(null),
   ]);
   const services = { firestore: firestoreCheck, horizon: horizonCheck };
   if (sorobanCheck) services.soroban = sorobanCheck;
@@ -3674,6 +3739,7 @@ app.listen(PORT, () => {
   console.log(`  ${paint('90', 'Webhook    ')} POST /webhook/sms-received`);
   console.log(`  ${paint('90', 'Signed SMS ')} ${REQUIRE_SIGNED_SMS ? 'required' : 'optional (PIN-only accepted)'}`);
   console.log(`  ${paint('90', 'Soroban    ')} ${SOROBAN_ENABLED ? `${SOROBAN_CONTRACT_ID.slice(0, 8)}...${SOROBAN_CONTRACT_ID.slice(-4)}  ${SOROBAN_RPC_URL}` : '(contract not configured)'}`);
+  console.log(`  ${paint('90', 'Settlement ')} ${SETTLEMENT_V2 ? `v2 atomic  ${SOROBAN_V2_CONTRACT_ID.slice(0, 8)}...${SOROBAN_V2_CONTRACT_ID.slice(-4)}` : 'v1 (Horizon payment, then contract record)'}`);
   console.log(rule);
   console.log('');
   if (!GATEWAY_USER || !GATEWAY_PASS) {
@@ -3693,7 +3759,7 @@ app.listen(PORT, () => {
   if (!ADMIN_API_KEY) {
     log('warn', 'auth', 'ADMIN_API_KEY is not set — /api/relay-transactions* and /api/reconcile-balance are disabled until it is configured.');
   }
-  if (!SOROBAN_ENABLED) {
+  if (!SOROBAN_ENABLED && !SETTLEMENT_V2) {
     log('warn', 'soroban', 'SOROBAN_CONTRACT_ID is not set — payments settle on Horizon only, without contract-level settlement recording.');
   }
   if (REQUIRE_SIGNED_SMS) {

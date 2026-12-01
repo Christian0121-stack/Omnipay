@@ -38,7 +38,11 @@ describe('contractErrorCode', () => {
     ['HostError: Error(Contract, #2)', 'already-settled'],
     ['HostError: Error(Contract, #4)', 'contract-paused'],
     ['HostError: Error(Contract, #5)', 'over-cap'],
+    ['HostError: Error(Contract, #1)', 'invalid-amount'],
     ['HostError: Error(Contract, #3)', 'self-send'],
+    ['HostError: Error(Contract, #6)', 'not-admin'],
+    ['HostError: Error(Contract, #7)', 'not-initialized'],
+    ['HostError: Error(Contract, #8)', 'already-initialized'],
     ['HostError: Error(Contract, #99)', 'contract-error-99'],
   ])('%s', (message, expected) => {
     expect(contractErrorCode(message)).toBe(expected);
@@ -55,6 +59,16 @@ describe('amountToStroops', () => {
     expect(amountToStroops(1)).toBe(10000000n);
     expect(amountToStroops(1.5)).toBe(15000000n);
     expect(amountToStroops('0.0000001')).toBe(1n);
+  });
+
+  test('matches the amounts settled on Testnet', () => {
+    expect(amountToStroops(6)).toBe(60000000n);
+    expect(amountToStroops(77)).toBe(770000000n);
+    expect(amountToStroops(69)).toBe(690000000n);
+  });
+
+  test('handles zero', () => {
+    expect(amountToStroops(0)).toBe(0n);
   });
 });
 

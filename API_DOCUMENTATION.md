@@ -19,8 +19,8 @@
 | **Domain (GoDaddy)** | https://omnipay.website/ |
 | **User guide (screenshots)** | See [README, User guide](README.md#user-guide-step-by-step) |
 | **SMS gateway number** | `09612490625` (+63 961 249 0625) |
-| **Soroban contract v2 (Testnet, used by the relay)** | `CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM` — [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM) |
-| **Soroban contract v1 (Testnet, earlier relay path)** | `CCR4IAHHPOKX6SEM2ED5N5AKIO4QRBEJ7AA5UH4LZYBUTRAIH7XTD6TH` — [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CCR4IAHHPOKX6SEM2ED5N5AKIO4QRBEJ7AA5UH4LZYBUTRAIH7XTD6TH) |
+| **Soroban contract v2 (Testnet, active, used by the relay)** | `CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM` — [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM) |
+| **Soroban contract v1 (Testnet, deprecated, no longer in use)** | `CCR4IAHHPOKX6SEM2ED5N5AKIO4QRBEJ7AA5UH4LZYBUTRAIH7XTD6TH` — [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CCR4IAHHPOKX6SEM2ED5N5AKIO4QRBEJ7AA5UH4LZYBUTRAIH7XTD6TH) |
 | **Network** | Horizon `https://horizon-testnet.stellar.org` · Soroban RPC `https://soroban-testnet.stellar.org` · Passphrase `Test SDF Network ; September 2015` |
 
 ---
@@ -728,7 +728,7 @@ The signing happens on the device with no network access; the signed message is 
 
 ## 9. Soroban settlement
 
-This section describes the relay path used when `SETTLEMENT_MODE=v1`, which uses contract v1. The default path uses contract v2, see [§9.1](#91-settlement-contract-v2-sprint-2).
+> **Deprecated.** Contract v1 is no longer in use. This section is kept for reference and describes the relay path used only when `SETTLEMENT_MODE=v1`. The active path uses contract v2, see [§9.1](#91-settlement-contract-v2-sprint-2).
 
 When `SOROBAN_CONTRACT_ID` is set, each settled payment is recorded on the contract **after** the XLM payment succeeds.
 

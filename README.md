@@ -14,10 +14,10 @@ Phone (no internet) --SMS--> Gateway phone (android-sms-gateway)
 
 ## Onchain activity (Stellar Testnet)
 
-| Contract | Role | Stellar Expert |
-|---|---|---|
-| v1 `CCR4IAHHPOKX6SEM2ED5N5AKIO4QRBEJ7AA5UH4LZYBUTRAIH7XTD6TH` | Earlier relay contract, used when `SETTLEMENT_MODE=v1` | [View activity](https://stellar.expert/explorer/testnet/contract/CCR4IAHHPOKX6SEM2ED5N5AKIO4QRBEJ7AA5UH4LZYBUTRAIH7XTD6TH) |
-| v2 `CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM` | Live relay and app, default settlement path since Sprint 2, Week 2 | [View activity](https://stellar.expert/explorer/testnet/contract/CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM) |
+| Contract | Status | Role | Stellar Expert |
+|---|---|---|---|
+| v1 `CCR4IAHHPOKX6SEM2ED5N5AKIO4QRBEJ7AA5UH4LZYBUTRAIH7XTD6TH` | **Deprecated, no longer in use** | Earlier two-step relay contract, kept for reference only | [View activity](https://stellar.expert/explorer/testnet/contract/CCR4IAHHPOKX6SEM2ED5N5AKIO4QRBEJ7AA5UH4LZYBUTRAIH7XTD6TH) |
+| v2 `CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM` | **Active** | Live relay and app, default settlement path since Sprint 2, Week 2 | [View activity](https://stellar.expert/explorer/testnet/contract/CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM) |
 
 Network: Testnet. Test XLM only, no real money.
 
@@ -31,8 +31,8 @@ Network: Testnet. Test XLM only, no real money.
 | GoDaddy (domain name) | https://omnipay.website/ |
 | Custom domain monitoring dashboard | https://omnipay.website/admin |
 | Health check | https://omnipay.website/health |
-| Soroban contract v2 (Testnet, Sprint 2) | [`CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM`](https://stellar.expert/explorer/testnet/contract/CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM) |
-| Soroban contract v1 (Testnet, earlier relay path) | [`CCR4IAHHPOKX6SEM2ED5N5AKIO4QRBEJ7AA5UH4LZYBUTRAIH7XTD6TH`](https://stellar.expert/explorer/testnet/contract/CCR4IAHHPOKX6SEM2ED5N5AKIO4QRBEJ7AA5UH4LZYBUTRAIH7XTD6TH) |
+| Soroban contract v2 (Testnet, active) | [`CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM`](https://stellar.expert/explorer/testnet/contract/CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM) |
+| Soroban contract v1 (Testnet, deprecated, no longer in use) | [`CCR4IAHHPOKX6SEM2ED5N5AKIO4QRBEJ7AA5UH4LZYBUTRAIH7XTD6TH`](https://stellar.expert/explorer/testnet/contract/CCR4IAHHPOKX6SEM2ED5N5AKIO4QRBEJ7AA5UH4LZYBUTRAIH7XTD6TH) |
 | Week 1 evidence | [`docs/week1-evidence.md`](docs/week1-evidence.md) |
 | Week 2 evidence | [`docs/week2-evidence.md`](docs/week2-evidence.md) |
 | Stellar TOML (SEP-1) | https://omnipay.website/.well-known/stellar.toml |
@@ -301,6 +301,7 @@ The webhook URL must be an HTTPS address reachable by the gateway.
 
 | | |
 |---|---|
+| Status | **Active.** This is the contract used by the live relay and web app. |
 | Network | Stellar Testnet |
 | Contract ID | `CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM` |
 | Explorer | [View on Stellar Expert](https://stellar.expert/explorer/testnet/contract/CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM) |
@@ -368,18 +369,18 @@ cd scripts
 
 Use `&&` between the build and the deploy so a failed build never reaches the deploy step.
 
-## Soroban settlement contract (v1, earlier relay path)
+## Soroban settlement contract (v1, deprecated)
 
-The relay uses this contract only when `SETTLEMENT_MODE=v1`. The default path is contract v2 above.
+> **Deprecated.** Contract v1 is no longer in use. The live relay and web app settle through the active contract v2 above. v1 stays deployed on Testnet and documented here for reference only, and it is reachable only if the relay is deliberately started with `SETTLEMENT_MODE=v1`.
 
 | | |
 |---|---|
+| Status | **Deprecated, no longer in use** |
 | Network | Stellar Testnet |
 | Contract ID | `CCR4IAHHPOKX6SEM2ED5N5AKIO4QRBEJ7AA5UH4LZYBUTRAIH7XTD6TH` |
 | Explorer | [View on Stellar Expert](https://stellar.expert/explorer/testnet/contract/CCR4IAHHPOKX6SEM2ED5N5AKIO4QRBEJ7AA5UH4LZYBUTRAIH7XTD6TH) |
 | Deployed | 2026-10-05 14:26 UTC |
-| Source | [`contract/src/lib.rs`](contract/src/lib.rs) |
-| Tests | [`contract/src/test.rs`](contract/src/test.rs) |
+| Source | Earlier Sprint 1 commits. The `contract/` folder on this branch holds the active v2 source. |
 
 The contract keeps an on-chain record of each settlement, keyed by `request_id`.
 

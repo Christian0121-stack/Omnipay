@@ -5405,7 +5405,61 @@ function _stopSendConvAutoRefresh() {
   if (_sendConvPollId) { clearInterval(_sendConvPollId); _sendConvPollId = null; }
 }
 
+var _sendPreviewTimer = null;
+var _sendPreviewSeq = 0;
+
+var SEND_PREVIEW_MESSAGES = {
+  'self-send':            'You cannot send to yourself',
+  'insufficient-balance': 'Insufficient balance',
+  'contract-paused':      'Settlement is paused right now',
+  'over-cap':             'Amount is above the allowed limit',
+  'invalid-amount':       'Invalid amount',
+  'already-settled':      'This request was already recorded'
+};
+
+function setSendPreview(text, tone) {
+  var row = document.getElementById('sendPreviewRow');
+  var val = document.getElementById('sendPreviewVal');
+  if (!row || !val) return;
+  if (!text) { row.style.display = 'none'; val.textContent = ''; return; }
+  val.textContent = text;
+  val.style.color = tone === 'ok' ? 'var(--success)' : tone === 'bad' ? 'var(--danger)' : 'var(--text-muted)';
+  row.style.display = '';
+}
+
+function refreshSendPreview() {
+  clearTimeout(_sendPreviewTimer);
+  var seq = ++_sendPreviewSeq;
+  var recipient = normalizeStellarPublicKey((document.getElementById('sendRecipient') || {}).value || '');
+  var amt = parseFloat((document.getElementById('sendAmount') || {}).value);
+  var signedIn = typeof auth !== 'undefined' && auth.currentUser && STATE && STATE.uid;
+  if (!recipient || !isFinite(amt) || amt <= 0 || !navigator.onLine || !signedIn) { setSendPreview(''); return; }
+  setSendPreview('Checking…', 'muted');
+  _sendPreviewTimer = setTimeout(async function () {
+    try {
+      var token = await auth.currentUser.getIdToken();
+      var resp = await fetch(API_BASE + '/api/settlement-preview', {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ recipientId: recipient, amount: amt.toFixed(7) })
+      });
+      var data = await resp.json().catch(function () { return {}; });
+      if (seq !== _sendPreviewSeq) return;
+      if (!resp.ok) { setSendPreview(''); return; }
+      if (data.ok) {
+        setSendPreview('Ready · est. network fee ' + data.estimatedFeeXlm + ' XLM' + (data.sponsored ? ' · sponsored' : ''), 'ok');
+        return;
+      }
+      var msg = SEND_PREVIEW_MESSAGES[data.code];
+      setSendPreview(msg || 'Check could not be completed', msg ? 'bad' : 'muted');
+    } catch (e) {
+      if (seq === _sendPreviewSeq) setSendPreview('');
+    }
+  }, 600);
+}
+
 function updateXlmConversion() {
+  refreshSendPreview();
   var el  = document.getElementById('xlmConversionDisplay');
   if (!el) return;
   var amt = parseFloat(document.getElementById('sendAmount').value) || 0;
@@ -6154,6 +6208,7 @@ function pickSendRecipient(r) {
   hideRecipientResults('sendRecipientResults');
   STATE._sendPicked = r.username ? r : null;
   refreshSaveButtons();
+  refreshSendPreview();
 }
 
 function resetSendRecipient() {
@@ -6169,6 +6224,7 @@ function resetSendRecipient() {
   hideRecipientResults('sendRecipientResults');
   STATE._sendPicked = null;
   refreshSaveButtons();
+  refreshSendPreview();
 }
 
 function changeSendRecipient() {
@@ -6183,6 +6239,7 @@ function setSendRecipientFromAddress(address) {
   if (!hidden || !addr) return;
   hidden.value = addr;
   fillSendRecipientChip('Wallet address', recipientShortKey(addr), '⭐');
+  refreshSendPreview();
   fetchRecipientMatches(addr).then(function (found) {
     if (hidden.value !== addr) return;
     var match = found.results.filter(function (r) { return r.walletPublic === addr; })[0];

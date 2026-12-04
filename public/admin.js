@@ -597,6 +597,10 @@
     'simulation-failed': 'The simulation failed.'
   };
 
+  function fmtCount(n) {
+    return typeof n === 'number' && isFinite(n) ? n.toLocaleString('en-US') : '—';
+  }
+
   function renderPreviewCard(p) {
     if (!p) return '';
     if (p.error) return '<div class="audit-card" style="color:var(--danger);font-weight:700;">' + esc(p.error) + '</div>';
@@ -611,7 +615,19 @@
     var rows = parties
       + '<dt>Estimated fee</dt><dd>' + esc(p.estimatedFeeXlm) + ' XLM (' + esc(p.estimatedFeeStroops) + ' stroops)</dd>'
       + '<dt>Fee payer</dt><dd>' + esc(p.sponsored ? 'Sponsor account (fee-bump)' : 'Sender') + '</dd>';
-    var verdict = '<span class="badge ok">Would be accepted</span>';
+    var res = p.resources;
+    if (res) {
+      rows += '<dt>CPU</dt><dd>' + esc(fmtCount(res.cpuInstructions)) + ' instructions</dd>'
+        + '<dt>Ledger read</dt><dd>' + esc(fmtCount(res.readBytes)) + ' bytes</dd>'
+        + '<dt>Ledger write</dt><dd>' + esc(fmtCount(res.writeBytes)) + ' bytes</dd>';
+      if (typeof res.memoryBytes === 'number') rows += '<dt>Memory</dt><dd>' + esc(fmtCount(res.memoryBytes)) + ' bytes</dd>';
+    } else {
+      rows += '<dt>Resources</dt><dd>Not reported by the simulation</dd>';
+    }
+    if (p.feeCapStroops) rows += '<dt>Fee cap</dt><dd>' + esc(p.feeCapStroops) + ' stroops</dd>';
+    var verdict = p.exceedsFeeCap
+      ? '<span class="badge bad">Above the fee cap</span>'
+      : '<span class="badge ok">Would be accepted</span>';
     return '<div class="audit-card"><div class="preview-verdict">' + verdict + '</div><dl class="kv" style="margin:0;">' + rows + '</dl>'
       + '<div class="preview-note">Simulation only. Nothing was submitted.</div></div>';
   }

@@ -74,6 +74,8 @@ const SOROBAN_POLL_ATTEMPTS = parseInt(process.env.SOROBAN_POLL_ATTEMPTS, 10) ||
 const SOROBAN_POLL_INTERVAL_MS = parseInt(process.env.SOROBAN_POLL_INTERVAL_MS, 10) || 1000;
 const SOROBAN_SEND_ATTEMPTS = parseInt(process.env.SOROBAN_SEND_ATTEMPTS, 10) || 3;
 const SOROBAN_SEND_RETRY_DELAY_MS = parseInt(process.env.SOROBAN_SEND_RETRY_DELAY_MS, 10) || 1500;
+const SETTLEMENT_FEE_CAP_RAW = String(process.env.SETTLEMENT_FEE_CAP_STROOPS || '').trim();
+const SETTLEMENT_FEE_CAP_STROOPS = /^\d+$/.test(SETTLEMENT_FEE_CAP_RAW) ? SETTLEMENT_FEE_CAP_RAW : null;
 const SOROBAN_ENABLED = Boolean(SOROBAN_CONTRACT_ID);
 const SETTLEMENT_MODE = (process.env.SETTLEMENT_MODE || 'v2').trim().toLowerCase();
 const SETTLEMENT_V2 = SETTLEMENT_MODE === 'v2';
@@ -406,6 +408,7 @@ const settlementV2 = SETTLEMENT_V2
       pollIntervalMs: SOROBAN_POLL_INTERVAL_MS,
       sendAttempts: SOROBAN_SEND_ATTEMPTS,
       retryDelayMs: SOROBAN_SEND_RETRY_DELAY_MS,
+      feeCapStroops: SETTLEMENT_FEE_CAP_STROOPS,
     })
   : null;
 const { buildSignedPayloadString, verifySignature, SIGNATURE_MAX_SKEW_MS } = require('./Signature');

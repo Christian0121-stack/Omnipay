@@ -4099,6 +4099,8 @@ function clearHelpShot() {
   helpShots = [];
   var note = document.getElementById('helpShotNote');
   var input = document.getElementById('helpShotInput');
+  var utype = document.getElementById('helpShotUserType');
+  if (utype) utype.value = '';
   if (note) note.value = '';
   if (input) input.value = '';
   setHelpShotMsg('');
@@ -4161,6 +4163,8 @@ async function onHelpShotPicked(input) {
 async function sendHelpShot() {
   if (!helpShots.length) return;
   if (!auth || !auth.currentUser) { setHelpShotMsg('Please sign in with an internet connection to send a screenshot.'); return; }
+  var userType = (document.getElementById('helpShotUserType') || {}).value || '';
+  if (userType !== 'new' && userType !== 'repeat') { setHelpShotMsg('Please choose New User or Repeat User.'); return; }
   setHelpShotMsg('');
   var btn = document.getElementById('helpShotSend');
   if (btn) btn.disabled = true;
@@ -4174,7 +4178,7 @@ async function sendHelpShot() {
       var resp = await fetch(API_BASE + '/api/support-uploads', {
         method: 'POST',
         headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ image: shot.full, thumb: shot.thumb, note: note })
+        body: JSON.stringify({ image: shot.full, thumb: shot.thumb, note: note, userType: userType })
       });
       var data = {};
       try { data = await resp.json(); } catch (_) {}
@@ -6513,6 +6517,8 @@ function renderContactsList() {
   });
   var countEl = document.getElementById('contactsCount');
   if (countEl) countEl.textContent = all.length ? all.length + (all.length === 1 ? ' saved contact' : ' saved contacts') : '';
+  var filterWrap = document.getElementById('contactsFilterWrap');
+  if (filterWrap) filterWrap.style.display = all.length ? '' : 'none';
   box.innerHTML = '';
   if (!list.length) {
     var empty = document.createElement('div');

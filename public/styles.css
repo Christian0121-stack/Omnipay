@@ -2389,10 +2389,10 @@
     color: var(--primary); font-size: 12px; font-weight: 700; cursor: pointer; font-family: inherit;
     max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  .contacts-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 16px 0 12px; }
-  .contacts-filter { flex: 1 1 160px; min-width: 0; margin: 0; }
+  .contacts-toolbar { margin: 16px 0 12px; }
+  .contacts-filter { min-width: 0; margin: 6px 0 4px; }
   .contacts-add-btn {
-    flex: 0 0 auto; padding: 13px 16px; border: none; border-radius: var(--radius-sm);
+    display: block; width: 100%; padding: 14px 16px; border: none; border-radius: var(--radius-sm);
     background: linear-gradient(135deg, var(--primary), var(--accent)); color: #fff;
     font-size: 13px; font-weight: 700; font-family: inherit; cursor: pointer; white-space: nowrap;
     box-shadow: 0 4px 14px var(--primary-glow);

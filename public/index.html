@@ -886,13 +886,7 @@
     <div class="settings-panel" id="spanel-contacts">
       <div class="settings-list">
         <div class="contacts-toolbar">
-          <div class="input-group contacts-filter">
-            <div class="recipient-search">
-              <span class="recipient-search-icon" aria-hidden="true">🔍</span>
-              <input type="text" id="contactsFilter" placeholder="Search contacts" aria-label="Search saved contacts" autocomplete="off" spellcheck="false" oninput="onContactsFilter(this)">
-            </div>
-          </div>
-          <button type="button" class="contacts-add-btn" onclick="toggleContactAdd()">＋ Add contact</button>
+          <button type="button" class="contacts-add-btn" onclick="toggleContactAdd()">＋ Add new contact</button>
         </div>
         <div class="contacts-add-box" id="contactAddBox" style="display:none;">
           <div class="input-group" style="margin:0;">
@@ -906,6 +900,12 @@
           </div>
         </div>
         <div class="contacts-count" id="contactsCount"></div>
+        <div class="input-group contacts-filter" id="contactsFilterWrap">
+          <div class="recipient-search">
+            <span class="recipient-search-icon" aria-hidden="true">🔍</span>
+            <input type="text" id="contactsFilter" placeholder="Filter your saved contacts" aria-label="Filter saved contacts" autocomplete="off" spellcheck="false" oninput="onContactsFilter(this)">
+          </div>
+        </div>
         <div id="contactsList"></div>
       </div>
     </div>
@@ -1140,6 +1140,13 @@
       <div id="helpShotBox" style="display:none;margin-top:12px;">
         <div id="helpShotGrid" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;"></div>
         <div id="helpShotCount" class="sub" style="font-size:12px;margin:8px 0 0;"></div>
+        <div class="input-group mt-8">
+          <select id="helpShotUserType">
+            <option value="">Are you a new or repeat user?</option>
+            <option value="new">New User</option>
+            <option value="repeat">Repeat User</option>
+          </select>
+        </div>
         <div class="input-group mt-8"><input type="text" id="helpShotNote" maxlength="200" placeholder="What went wrong? (optional)" autocomplete="off"></div>
         <div class="mt-8" style="display:flex;gap:8px;">
           <button class="btn btn-outline" style="flex:1;" type="button" onclick="clearHelpShot()">Remove</button>

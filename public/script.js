@@ -1220,6 +1220,14 @@ async function doOfflineLogin(username, password) {
   return true;
 }
 
+function autoPrepareSigner() {
+  setTimeout(function() {
+    var key = STATE.wallet && STATE.wallet.secretKey;
+    if (!key || !navigator.onLine) return;
+    prepareSettlementSigner(key).catch(function() {});
+  }, 1500);
+}
+
 async function prepareSettlementSigner(secretKey) {
   var vault = readOfflineVaults()[STATE._vaultKey];
   var ready = !!(vault && vault.signerReady) || !!STATE._settlementSignerReady;
@@ -1408,6 +1416,7 @@ async function doLogin() {
     document.getElementById('bottomNav').style.display = 'flex';
     navTo('home');
     saveSession();
+    autoPrepareSigner();
     var firstName = STATE.user.name.split(' ')[0];
     setFbStatus('connected','🟢 Signed in as ' + firstName);
     startInboxListener(); // begin real-time incoming-payment listener
@@ -2161,6 +2170,7 @@ async function finishWalletSetup() {
   document.getElementById('bottomNav').style.display = 'flex';
   navTo('home');
   saveSession();
+  autoPrepareSigner();
   showAlert('success','🎉 Wallet ready! 10,000 XLM funded by Friendbot on Testnet!');
   startInboxListener(); // begin real-time incoming-payment listener
 

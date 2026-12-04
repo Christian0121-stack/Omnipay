@@ -629,6 +629,27 @@ Firestore holds application state only. The Stellar Testnet is the authoritative
 
 - OmniCard authentication prototype (optional stretch goal). The OmniCard screens in the app are a simulated UI demo only.
 
+## Roadmap before Mainnet
+
+These items are not part of the Sprint 2 SOW and are not built yet. They are listed so the limits above have a clear plan.
+
+**Wallet recovery (before any real funds)**
+
+1. **Recovery code at registration:** a random code the user saves. The wallet key is encrypted with the password and with the recovery code, so a forgotten password can be fixed by entering the code, and the same wallet and balance are kept.
+2. **Secret key export** in Settings, behind a warning and a password check.
+3. **Set-up prompt for existing accounts** that have no recovery code yet.
+4. **Forgot-password flow** with an email reset plus a "use recovery code" option. Without a code or the old password, the user is told clearly that a new wallet will be created and the old balance cannot be moved.
+
+**Later hardening**
+
+5. A Stellar multisig recovery signer with its own threshold.
+6. Time-delayed recovery with email and SMS alerts so the owner can stop an unauthorized attempt.
+7. Optional passkey or biometric unlock, and social recovery.
+
+The phone number and email only confirm who owns the account. They do not replace the recovery code, because the server never holds the key.
+
+**Other product ideas (not committed):** sending to several recipients in one request, and a display-currency option next to XLM.
+
 ## Known limitations
 
 - **Fee sponsor funds:** the sponsor account holds Testnet XLM and pays the fee of every sponsored settlement. Refill it with Friendbot when it runs low. Without a sponsor, the sender pays the network fee.
@@ -641,4 +662,5 @@ Firestore holds application state only. The Stellar Testnet is the authoritative
 - **Admin key:** `ADMIN_API_KEY` is a single shared secret with no per-admin scoping. The reviewer key is rotated after the review.
 - **Dashboard window:** the dashboard shows the latest 200 relay records. Use the replay audit to look up older Request IDs.
 - **Gateway dependency:** live SMS testing depends on the gateway phone being powered and online.
+- **Wallet recovery:** the wallet secret key is encrypted on the device with the account password, and the server never holds it. After a password reset by email, the old key cannot be unlocked. The app can create a new wallet and move the old balance only when the previous password is still known. On Testnet a new wallet is free, so no funds are at risk. A recovery code is planned before Mainnet (see [Roadmap](#roadmap-before-mainnet)).
 - **Scope:** Testnet only. Production security hardening, audits, telecom integration and Mainnet deployment are out of scope for this MVP (SOW Section 4.1).

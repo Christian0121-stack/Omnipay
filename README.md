@@ -89,7 +89,7 @@ See [Status](#status) for what is done and what is still open.
 
 - **Single-transaction relay path:** the relay calls `settle` on contract v2, which moves the XLM and records the Request ID in one transaction. `SETTLEMENT_MODE=v2` is the default, and `SETTLEMENT_MODE=v1` restores the earlier two-step path.
 - **Fee-bump sponsorship:** with `FEE_BUMP_SECRET` set, each v2 settlement is wrapped in a fee-bump transaction and the sponsor account pays the network fee instead of the sender. If the sponsored submission is rejected, the relay submits the plain transaction.
-- **Settlement preview:** `POST /api/settlement-preview` simulates a settlement and returns the estimated fee and whether the contract would accept it, without submitting anything.
+- **Settlement preview:** `POST /api/settlement-preview` simulates a settlement and returns the estimated fee and whether the contract would accept it, without submitting anything. The send form in the web app shows the result as a "Settlement check" row before the user sends.
 - **TypeScript bindings:** generated from the deployed v2 contract by `scripts/12-bindings.sh` into `bindings/omnipay-settlement`.
 - **`stellar.toml`:** served at `/.well-known/stellar.toml` with CORS enabled.
 - **Tests:** 30 contract tests and 28 tests for the settlement module.
@@ -598,7 +598,7 @@ Firestore holds application state only. The Stellar Testnet is the authoritative
 - [x] 30 contract tests passing
 - [x] Relay and web app settle through contract v2 by default (`SETTLEMENT_MODE=v2`), with v1 available as a fallback
 - [x] Fee-bump sponsorship (`FEE_BUMP_SECRET`) and a fee-bumped settlement on Testnet
-- [x] `POST /api/settlement-preview` endpoint (not yet shown in the app)
+- [x] `POST /api/settlement-preview` endpoint, shown as a "Settlement check" in the send form
 - [x] Generated TypeScript bindings in `bindings/omnipay-settlement`
 - [x] `stellar.toml` served at `/.well-known/stellar.toml`
 - [x] Evidence recorded in `docs/week2-evidence.md`
@@ -631,7 +631,6 @@ Firestore holds application state only. The Stellar Testnet is the authoritative
 
 ## Known limitations
 
-- **Settlement preview:** `POST /api/settlement-preview` is available on the server, but the app does not show it yet.
 - **Fee sponsor funds:** the sponsor account holds Testnet XLM and pays the fee of every sponsored settlement. Refill it with Friendbot when it runs low. Without a sponsor, the sender pays the network fee.
 
 - **Two-step settlement (v1 mode):** the XLM payment and the contract record are two separate transactions. If the contract call fails after the payment settled, the record is marked `sorobanRecordStatus: failed` and the dashboard still shows the payment. The contract call is retried up to 3 times within the request. There is no deferred retry after all attempts fail.

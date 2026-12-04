@@ -4030,6 +4030,10 @@ function showAlert(type, msg) {
   alertTimer = setTimeout(function(){ banner.classList.remove('show'); }, 3500);
 }
 
+function showOmniSoon() {
+  showAlert('orange', 'Chat with Omni is coming soon. We are getting it ready for you.');
+}
+
 function collapseHelpFaq() {
   document.querySelectorAll('#helpModal .help-faq details').forEach(function(d){ d.removeAttribute('open'); });
 }

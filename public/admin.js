@@ -586,6 +586,74 @@
     }
   }
 
+  var PREVIEW_CODES = {
+    'self-send': 'Sender and recipient are the same account.',
+    'insufficient-balance': 'The sender does not have enough XLM.',
+    'contract-paused': 'The contract is paused.',
+    'over-cap': 'The amount is above the contract cap.',
+    'invalid-amount': 'The amount is not valid for the contract.',
+    'already-settled': 'This request ID was already settled.',
+    'not-initialized': 'The contract is not initialized.',
+    'simulation-failed': 'The simulation failed.'
+  };
+
+  function renderPreviewCard(p) {
+    if (!p) return '';
+    if (p.error) return '<div class="audit-card" style="color:var(--danger);font-weight:700;">' + esc(p.error) + '</div>';
+    var parties = (p.sender || p.recipient) ? '<dt>Parties</dt><dd>' + esc(p.sender || '—') + ' to ' + esc(p.recipient || '—') + '</dd>' : '';
+    if (!p.ok) {
+      return '<div class="audit-card"><div class="preview-verdict"><span class="badge bad">Would be rejected</span></div><dl class="kv" style="margin:0;">'
+        + parties
+        + '<dt>Reason</dt><dd>' + esc(PREVIEW_CODES[p.code] || p.code || 'Unknown') + '</dd>'
+        + (p.detail ? '<dt>Detail</dt><dd>' + esc(p.detail) + '</dd>' : '')
+        + '</dl></div>';
+    }
+    var rows = parties
+      + '<dt>Estimated fee</dt><dd>' + esc(p.estimatedFeeXlm) + ' XLM (' + esc(p.estimatedFeeStroops) + ' stroops)</dd>'
+      + '<dt>Fee payer</dt><dd>' + esc(p.sponsored ? 'Sponsor account (fee-bump)' : 'Sender') + '</dd>';
+    var verdict = '<span class="badge ok">Would be accepted</span>';
+    return '<div class="audit-card"><div class="preview-verdict">' + verdict + '</div><dl class="kv" style="margin:0;">' + rows + '</dl>'
+      + '<div class="preview-note">Simulation only. Nothing was submitted.</div></div>';
+  }
+
+  async function runPreview() {
+    var sender = $('previewSender').value.trim();
+    var recipient = $('previewRecipient').value.trim();
+    var amount = $('previewAmount').value.trim();
+    var out = $('previewOut');
+    if (!sender || !recipient || !amount) {
+      out.innerHTML = renderPreviewCard({ error: 'Enter the sender, the recipient and the amount.' });
+      return;
+    }
+    var btn = $('previewBtn');
+    btn.disabled = true;
+    btn.textContent = 'Checking…';
+    var result;
+    try {
+      var resp = await fetch('/api/admin/settlement-preview', {
+        method: 'POST',
+        headers: { 'x-admin-key': state.key, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ senderId: sender, recipientId: recipient, amount: amount })
+      });
+      var data = {};
+      try { data = await resp.json(); } catch (e) {}
+      if (resp.status === 401 || (resp.status === 503 && data.error !== 'preview-unavailable')) { failAuth(resp.status); return; }
+      if (resp.status === 503) result = { error: 'Preview is only available when contract v2 settlement is on.' };
+      else if (resp.status === 404 && data.error === 'sender not found') result = { error: 'Sender not found.' };
+      else if (resp.status === 404 && data.error === 'recipient not found') result = { error: 'Recipient not found.' };
+      else if (resp.status === 400 && data.error === 'invalid amount') result = { error: 'Enter a positive amount with up to 7 decimals.' };
+      else if (resp.status === 429) result = { error: 'Too many requests. Wait a moment and try again.' };
+      else if (!resp.ok) result = { error: 'Preview failed (' + resp.status + ').' };
+      else result = data;
+    } catch (e) {
+      result = { error: 'Could not reach the server.' };
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Preview';
+    }
+    out.innerHTML = renderPreviewCard(result);
+  }
+
   function connect() {
     var value = $('keyInput').value.trim();
     if (!value) { $('gateMsg').textContent = 'Enter the admin key.'; return; }
@@ -1665,6 +1733,10 @@
   $('auditBtn').addEventListener('click', function () {
     var id = $('auditInput').value.trim();
     if (id) runAudit(id, null);
+  });
+  $('previewBtn').addEventListener('click', runPreview);
+  ['previewSender', 'previewRecipient', 'previewAmount'].forEach(function (id) {
+    $(id).addEventListener('keydown', function (e) { if (e.key === 'Enter') runPreview(); });
   });
   $('auditInput').addEventListener('keydown', function (e) {
     if (e.key === 'Enter') { var id = e.target.value.trim(); if (id) runAudit(id, null); }

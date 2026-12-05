@@ -391,3 +391,35 @@ describe('estimated fee on settlement', () => {
     expect(result.feeStroops).toBe('316295');
   });
 });
+
+describe('preview contract rejections', () => {
+  test.each([
+    ['Error(Contract, #4)', 'contract-paused'],
+    ['Error(Contract, #5)', 'over-cap'],
+    ['Error(Contract, #3)', 'self-send'],
+    ['Error(Contract, #1)', 'invalid-amount'],
+    ['Error(Contract, #7)', 'not-initialized'],
+  ])('maps %s to %s without submitting', async (message, code) => {
+    const server = makeServer({ simulateTransaction: jest.fn(async () => ({ error: `HostError: ${message}` })) });
+    const result = await makeSettlement(server).preview(call);
+    expect(result).toMatchObject({ ok: false, code, sponsored: false });
+    expect(server.sendTransaction).not.toHaveBeenCalled();
+  });
+
+  test('truncates a long simulation error', async () => {
+    const server = makeServer({ simulateTransaction: jest.fn(async () => ({ error: 'x'.repeat(500) })) });
+    const result = await makeSettlement(server).preview(call);
+    expect(result.detail).toHaveLength(200);
+  });
+
+  test('builds the preview from the sender, recipient and amount it was given', async () => {
+    const server = makeServer({ simulateTransaction: jest.fn(async () => ({ minResourceFee: '1' })) });
+    await makeSettlement(server).preview({ requestId: 'req-preview-0123456789', from, to, amount: 12.5 });
+    expect(server.getAccount).toHaveBeenCalledWith(from);
+    const simulated = server.simulateTransaction.mock.calls[0][0];
+    const args = simulated.operations[0].func.invokeContract.args;
+    expect(StellarSdk.scValToNative(args[1])).toBe(from);
+    expect(StellarSdk.scValToNative(args[2])).toBe(to);
+    expect(StellarSdk.scValToNative(args[4])).toBe(125000000n);
+  });
+});

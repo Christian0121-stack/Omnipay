@@ -4058,6 +4058,20 @@ function closeModal(id) {
 var HELP_SHOT_MAX = 20;
 var helpShots = [];
 
+var helpShotBusy = false;
+
+function setHelpShotBusy(text) {
+  var el = document.getElementById('helpShotBusy');
+  var label = document.getElementById('helpShotBusyText');
+  var grid = document.getElementById('helpShotGrid');
+  var remove = document.getElementById('helpShotRemove');
+  helpShotBusy = !!text;
+  if (label) label.textContent = text || '';
+  if (el) el.classList.toggle('show', !!text);
+  if (grid) grid.classList.toggle('help-shot-grid-busy', !!text);
+  if (remove) remove.disabled = !!text;
+}
+
 function setHelpShotMsg(text) {
   var el = document.getElementById('helpShotMsg');
   if (!el) return;
@@ -4066,6 +4080,7 @@ function setHelpShotMsg(text) {
 }
 
 function pickHelpShot(e) {
+  if (helpShotBusy) { if (e) e.preventDefault(); return false; }
   setHelpShotMsg('');
   if (!STATE.isLoggedIn || !auth || !auth.currentUser) {
     if (e) e.preventDefault();
@@ -4100,7 +4115,7 @@ function renderHelpShots() {
     x.setAttribute('aria-label', 'Remove screenshot ' + (i + 1));
     x.textContent = '\u2715';
     x.style.cssText = 'position:absolute;top:4px;right:4px;width:24px;height:24px;border-radius:50%;border:none;background:rgba(0,0,0,0.6);color:#fff;font-size:12px;cursor:pointer;';
-    x.onclick = function() { helpShots.splice(i, 1); renderHelpShots(); };
+    x.onclick = function() { if (helpShotBusy) return; helpShots.splice(i, 1); renderHelpShots(); };
     cell.appendChild(img);
     cell.appendChild(x);
     grid.appendChild(cell);
@@ -4164,9 +4179,15 @@ async function onHelpShotPicked(input) {
   var room = HELP_SHOT_MAX - helpShots.length;
   var skipped = files.length > room;
   var failed = false;
-  for (var i = 0; i < Math.min(files.length, room); i++) {
-    var shot = await prepareHelpShot(files[i]);
-    if (shot) helpShots.push(shot); else failed = true;
+  var count = Math.min(files.length, room);
+  try {
+    for (var i = 0; i < count; i++) {
+      setHelpShotBusy(count > 1 ? 'Preparing screenshot ' + (i + 1) + ' of ' + count + '...' : 'Preparing screenshot...');
+      var shot = await prepareHelpShot(files[i]);
+      if (shot) helpShots.push(shot); else failed = true;
+    }
+  } finally {
+    setHelpShotBusy('');
   }
   input.value = '';
   renderHelpShots();
@@ -4187,6 +4208,9 @@ async function sendHelpShot() {
   try {
     var note = (document.getElementById('helpShotNote').value || '').trim();
     while (helpShots.length) {
+      var sendingText = total > 1 ? 'Sending ' + (sent + 1) + ' of ' + total + '...' : 'Sending...';
+      if (btn) btn.innerHTML = '<span class="btn-spin" aria-hidden="true"></span>' + sendingText;
+      setHelpShotBusy('Sending your screenshot' + (total > 1 ? 's' : '') + '. Please keep this open.');
       var token = await auth.currentUser.getIdToken();
       var shot = helpShots[0];
       var resp = await fetch(API_BASE + '/api/support-uploads', {
@@ -4208,7 +4232,8 @@ async function sendHelpShot() {
     renderHelpShots();
     setHelpShotMsg(sent ? sent + ' sent, the rest failed. Tap Send to retry.' : 'Could not send. Check your connection and try again.');
   } finally {
-    if (btn) btn.disabled = false;
+    setHelpShotBusy('');
+    if (btn) { btn.disabled = false; btn.textContent = 'Send'; }
   }
 }
 

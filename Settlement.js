@@ -20,6 +20,33 @@ function amountToStroops(amount) {
   return BigInt(whole + fraction);
 }
 
+function readResources(simulation) {
+  try {
+    const holder = simulation && simulation.transactionData;
+    const data = holder && typeof holder.build === 'function' ? holder.build() : null;
+    if (!data) return null;
+    const resources = typeof data.resources === 'function' ? data.resources() : data.resources;
+    if (!resources) return null;
+    const pick = (name) => (typeof resources[name] === 'function' ? resources[name]() : resources[name]);
+    const readBytes = pick('diskReadBytes') !== undefined ? pick('diskReadBytes') : pick('readBytes');
+    const cpuInstructions = Number(pick('instructions'));
+    const writeBytes = Number(pick('writeBytes'));
+    if (!Number.isFinite(cpuInstructions) || !Number.isFinite(writeBytes) || !Number.isFinite(Number(readBytes))) return null;
+    const result = { cpuInstructions, readBytes: Number(readBytes), writeBytes };
+    const cost = simulation.cost;
+    if (cost && cost.memBytes !== undefined) result.memoryBytes = Number(cost.memBytes);
+    return result;
+  } catch (err) {
+    return null;
+  }
+}
+
+function formatStroops(stroops) {
+  const whole = stroops / 10000000n;
+  const fraction = String(stroops % 10000000n).padStart(7, '0');
+  return `${whole}.${fraction}`;
+}
+
 function createSettlement({
   StellarSdk,
   getServer,
@@ -34,7 +61,9 @@ function createSettlement({
   sendAttempts = 3,
   retryDelayMs = 1500,
   feeBumpBaseFee = '1000',
+  feeCapStroops = null,
 }) {
+  const feeCap = feeCapStroops !== null && feeCapStroops !== undefined && String(feeCapStroops) !== '' ? BigInt(feeCapStroops) : null;
   const wait = delay || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
 
   function fail(code, message, extra = {}) {
@@ -103,6 +132,10 @@ function createSettlement({
       if (code) throw fail(code, err.message);
       throw err;
     }
+    const feeStroops = String(prepared.fee);
+    if (feeCap !== null && BigInt(feeStroops) > feeCap) {
+      throw fail('fee-cap-exceeded', `estimated fee ${feeStroops} stroops is above the cap of ${feeCap} stroops`);
+    }
     prepared.sign(getSigner());
 
     const feeSigner = activeFeeSigner();
@@ -127,7 +160,7 @@ function createSettlement({
     }
 
     await waitForConfirmation(server, submission.hash);
-    return { hash: submission.hash, feeBumped };
+    return { hash: submission.hash, feeBumped, feeStroops };
   }
 
   async function settleAtomic(args) {
@@ -149,14 +182,15 @@ function createSettlement({
       };
     }
     const stroops = BigInt(StellarSdk.BASE_FEE) + BigInt(simulation.minResourceFee || 0);
-    const whole = stroops / 10000000n;
-    const fraction = String(stroops % 10000000n).padStart(7, '0');
     return {
       ok: true,
       code: null,
       estimatedFeeStroops: stroops.toString(),
-      estimatedFeeXlm: `${whole}.${fraction}`,
+      estimatedFeeXlm: formatStroops(stroops),
       sponsored,
+      resources: readResources(simulation),
+      feeCapStroops: feeCap === null ? null : feeCap.toString(),
+      exceedsFeeCap: feeCap !== null && stroops > feeCap,
     };
   }
 

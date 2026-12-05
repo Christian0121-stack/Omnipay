@@ -181,7 +181,7 @@ describe('fee-bump sponsorship', () => {
   test('wraps the signed settle transaction in a fee bump paid by the sponsor', async () => {
     const server = makeServer();
     const result = await makeSettlement(server, { getFeeBumpSigner: () => sponsor }).settleAtomicDetailed(call);
-    expect(result).toEqual({ hash: HASH, feeBumped: true });
+    expect(result).toEqual({ hash: HASH, feeBumped: true, feeStroops: '100' });
 
     const submitted = server.sendTransaction.mock.calls[0][0];
     expect(submitted).toBeInstanceOf(StellarSdk.FeeBumpTransaction);
@@ -211,7 +211,7 @@ describe('fee-bump sponsorship', () => {
       .mockResolvedValueOnce({ status: 'PENDING', hash: HASH });
     const server = makeServer({ sendTransaction });
     const result = await makeSettlement(server, { getFeeBumpSigner: () => sponsor }).settleAtomicDetailed(call);
-    expect(result).toEqual({ hash: HASH, feeBumped: false });
+    expect(result).toEqual({ hash: HASH, feeBumped: false, feeStroops: '100' });
     expect(sendTransaction.mock.calls[0][0]).toBeInstanceOf(StellarSdk.FeeBumpTransaction);
     expect(sendTransaction.mock.calls[1][0]).toBeInstanceOf(StellarSdk.Transaction);
   });
@@ -235,6 +235,9 @@ describe('preview', () => {
       estimatedFeeStroops: '316295',
       estimatedFeeXlm: '0.0316295',
       sponsored: false,
+      resources: null,
+      feeCapStroops: null,
+      exceedsFeeCap: false,
     });
     expect(server.simulateTransaction).toHaveBeenCalledTimes(1);
     expect(server.sendTransaction).not.toHaveBeenCalled();
@@ -257,5 +260,134 @@ describe('preview', () => {
     const server = makeServer({ simulateTransaction: jest.fn(async () => ({ error: 'trapped' })) });
     const result = await makeSettlement(server).preview(call);
     expect(result).toMatchObject({ ok: false, code: 'simulation-failed', detail: 'trapped' });
+  });
+});
+
+describe('preview resources', () => {
+  function simulationWithResources(resources, extra = {}) {
+    return {
+      minResourceFee: '316195',
+      transactionData: { build: () => ({ resources: () => resources }) },
+      ...extra,
+    };
+  }
+
+  test('reports CPU instructions and ledger read and write bytes from the simulation', async () => {
+    const resources = {
+      instructions: () => 1234567,
+      diskReadBytes: () => 900,
+      writeBytes: () => 320,
+    };
+    const server = makeServer({ simulateTransaction: jest.fn(async () => simulationWithResources(resources)) });
+    const result = await makeSettlement(server).preview(call);
+    expect(result.resources).toEqual({ cpuInstructions: 1234567, readBytes: 900, writeBytes: 320 });
+  });
+
+  test('reads the plain-object resources returned by current SDK versions', async () => {
+    const holder = { build: () => ({ resources: { instructions: 1234567, diskReadBytes: 900, writeBytes: 320 } }) };
+    const server = makeServer({ simulateTransaction: jest.fn(async () => ({ minResourceFee: '1', transactionData: holder })) });
+    const result = await makeSettlement(server).preview(call);
+    expect(result.resources).toEqual({ cpuInstructions: 1234567, readBytes: 900, writeBytes: 320 });
+  });
+
+  test('reads resources from a real SorobanDataBuilder', async () => {
+    const builder = new StellarSdk.SorobanDataBuilder();
+    builder.setResources(2500000, 640, 128);
+    const server = makeServer({ simulateTransaction: jest.fn(async () => ({ minResourceFee: '1', transactionData: builder })) });
+    const result = await makeSettlement(server).preview(call);
+    expect(result.resources).toEqual({ cpuInstructions: 2500000, readBytes: 640, writeBytes: 128 });
+  });
+
+  test('accepts the older readBytes accessor', async () => {
+    const resources = { instructions: () => 10, readBytes: () => 20, writeBytes: () => 30 };
+    const server = makeServer({ simulateTransaction: jest.fn(async () => simulationWithResources(resources)) });
+    const result = await makeSettlement(server).preview(call);
+    expect(result.resources).toEqual({ cpuInstructions: 10, readBytes: 20, writeBytes: 30 });
+  });
+
+  test('adds memory bytes when the simulation reports a cost', async () => {
+    const resources = { instructions: () => 10, diskReadBytes: () => 20, writeBytes: () => 30 };
+    const server = makeServer({
+      simulateTransaction: jest.fn(async () => simulationWithResources(resources, { cost: { cpuInsns: '10', memBytes: '4096' } })),
+    });
+    const result = await makeSettlement(server).preview(call);
+    expect(result.resources.memoryBytes).toBe(4096);
+  });
+
+  test('returns null resources when the simulation carries no transaction data', async () => {
+    const server = makeServer({ simulateTransaction: jest.fn(async () => ({ minResourceFee: '1' })) });
+    const result = await makeSettlement(server).preview(call);
+    expect(result.ok).toBe(true);
+    expect(result.resources).toBeNull();
+  });
+
+  test('returns null resources instead of failing when the data cannot be read', async () => {
+    const server = makeServer({
+      simulateTransaction: jest.fn(async () => ({
+        minResourceFee: '1',
+        transactionData: {
+          build: () => {
+            throw new Error('bad xdr');
+          },
+        },
+      })),
+    });
+    const result = await makeSettlement(server).preview(call);
+    expect(result.ok).toBe(true);
+    expect(result.resources).toBeNull();
+  });
+});
+
+function withFee(tx, fee) {
+  return new Proxy(tx, {
+    get: (target, key) => {
+      if (key === 'fee') return fee;
+      const value = target[key];
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
+
+describe('resource-based fee cap', () => {
+  test('preview flags an estimate above the cap', async () => {
+    const server = makeServer({ simulateTransaction: jest.fn(async () => ({ minResourceFee: '500000' })) });
+    const result = await makeSettlement(server, { feeCapStroops: '400000' }).preview(call);
+    expect(result).toMatchObject({ ok: true, feeCapStroops: '400000', exceedsFeeCap: true });
+  });
+
+  test('preview accepts an estimate at or below the cap', async () => {
+    const server = makeServer({ simulateTransaction: jest.fn(async () => ({ minResourceFee: '399900' })) });
+    const result = await makeSettlement(server, { feeCapStroops: 400000 }).preview(call);
+    expect(result).toMatchObject({ feeCapStroops: '400000', exceedsFeeCap: false });
+  });
+
+  test('settlement is refused before signing or submitting when the estimate is above the cap', async () => {
+    const prepareTransaction = jest.fn(async (tx) => withFee(tx, '900000'));
+    const server = makeServer({ prepareTransaction });
+    await expect(makeSettlement(server, { feeCapStroops: '400000' }).settleAtomic(call)).rejects.toMatchObject({
+      code: 'fee-cap-exceeded',
+    });
+    expect(server.sendTransaction).not.toHaveBeenCalled();
+  });
+
+  test('settlement proceeds when the estimate is within the cap', async () => {
+    const server = makeServer();
+    const result = await makeSettlement(server, { feeCapStroops: '400000' }).settleAtomicDetailed(call);
+    expect(result.hash).toBe(HASH);
+  });
+
+  test('no cap is applied when none is configured', async () => {
+    const prepareTransaction = jest.fn(async (tx) => withFee(tx, '99999999'));
+    const server = makeServer({ prepareTransaction });
+    await expect(makeSettlement(server).settleAtomic(call)).resolves.toBe(HASH);
+  });
+});
+
+describe('estimated fee on settlement', () => {
+  test('returns the fee of the prepared transaction', async () => {
+    const prepareTransaction = jest.fn(async (tx) => withFee(tx, '316295'));
+    const server = makeServer({ prepareTransaction });
+    const result = await makeSettlement(server).settleAtomicDetailed(call);
+    expect(result.feeStroops).toBe('316295');
   });
 });

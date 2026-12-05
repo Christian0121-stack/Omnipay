@@ -170,6 +170,7 @@
       settlementPath: raw.settlementPath || '',
       feeBumped: raw.feeBumped === true,
       feeSponsor: raw.feeSponsor || '',
+      estimatedFeeStroops: raw.estimatedFeeStroops || '',
       requestId: payload.requestId || '',
       nonce: payload.nonce || '',
       createdAt: toMs(raw.createdAt)
@@ -467,6 +468,21 @@
       + '</dl></div>';
   }
 
+  function xlmFromStroops(value) {
+    try {
+      var n = BigInt(value);
+      return (n / 10000000n).toString() + '.' + (n % 10000000n).toString().padStart(7, '0');
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function estimatedFeeText(r) {
+    if (!r.estimatedFeeStroops) return 'Not recorded';
+    var xlm = xlmFromStroops(r.estimatedFeeStroops);
+    return xlm ? xlm + ' XLM (' + r.estimatedFeeStroops + ' stroops)' : 'Not recorded';
+  }
+
   function feeText(r) {
     if (r.feeBumped) return 'Sponsored' + (r.feeSponsor ? ' by ' + r.feeSponsor.slice(0, 6) + '…' + r.feeSponsor.slice(-6) : '');
     if (r.settlementPath === 'v2-atomic') return 'Paid by sender';
@@ -490,6 +506,7 @@
       + '<dt>Signature</dt><dd>' + esc(sig) + '</dd>'
       + '<dt>Settlement path</dt><dd>' + esc(r.settlementPath === 'v2-atomic' ? 'Single transaction (contract v2)' : 'n/a') + '</dd>'
       + '<dt>Network fee</dt><dd>' + esc(feeText(r)) + '</dd>'
+      + '<dt>Estimated fee</dt><dd>' + esc(estimatedFeeText(r)) + '</dd>'
       + '<dt>Request ID</dt><dd>' + esc(r.requestId || '—') + '</dd>'
       + '<dt>Nonce</dt><dd>' + esc(r.nonce || '—') + '</dd>'
       + '<dt>Received</dt><dd>' + esc(fmtTime(r.createdAt)) + '</dd>'

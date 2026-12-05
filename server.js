@@ -890,6 +890,7 @@ async function executeSend({ sender, recipient, amount, mode, relayId, requestId
     let txHash;
     let sorobanTxHash = null;
     let feeBumped = false;
+    let estimatedFeeStroops = null;
     if (SETTLEMENT_V2) {
       try {
         const settled = await settlementV2.settleAtomicDetailed({
@@ -900,6 +901,7 @@ async function executeSend({ sender, recipient, amount, mode, relayId, requestId
         });
         txHash = settled.hash;
         feeBumped = settled.feeBumped;
+        estimatedFeeStroops = settled.feeStroops || null;
       } catch (v2Err) {
         const code = v2Err.code === 'already-settled' ? 'duplicate-request' : v2Err.code || 'settlement-failed';
         log('error', 'settlement', `Atomic settlement failed (${code}): ${v2Err.message}`);
@@ -921,6 +923,7 @@ async function executeSend({ sender, recipient, amount, mode, relayId, requestId
         sorobanRecordStatus: 'recorded',
         settlementPath: 'v2-atomic',
         feeBumped,
+        ...(estimatedFeeStroops ? { estimatedFeeStroops } : {}),
         ...(feeBumped ? { feeSponsor: feeBumpKeypair.publicKey() } : {}),
       });
     } else {

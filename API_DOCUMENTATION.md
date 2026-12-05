@@ -156,6 +156,7 @@ Signed with the sender's Stellar secret key and verified with the registered `wa
 | POST | `/api/activity/event` | Firebase token | Record a client event |
 | GET | `/api/activity` | Firebase token | Activity feed and devices |
 | POST | `/api/settlement-preview` | Firebase token | Simulate a settlement and return the estimated fee |
+| POST | `/api/admin/settlement-preview` | `X-Admin-Key` | Simulate a settlement between two users, with resources and fee-cap check |
 
 ---
 
@@ -451,10 +452,13 @@ Simulates a settlement for the signed-in user without submitting a transaction. 
   "code": null,
   "estimatedFeeStroops": "316295",
   "estimatedFeeXlm": "0.0316295",
-  "sponsored": false
+  "sponsored": false,
+  "resources": { "cpuInstructions": 2345678, "readBytes": 1280, "writeBytes": 416 },
+  "feeCapStroops": null,
+  "exceedsFeeCap": false
 }
 ```
-`sponsored` is `true` when `FEE_BUMP_SECRET` is set, which means the sponsor account pays the fee.
+`sponsored` is `true` when `FEE_BUMP_SECRET` is set, which means the sponsor account pays the fee. `resources` is the resource estimate from the simulation (`cpuInstructions`, `readBytes`, `writeBytes`, and `memoryBytes` when the RPC reports it), or `null` when the simulation does not return it. `feeCapStroops` is the configured `SETTLEMENT_FEE_CAP_STROOPS` or `null`, and `exceedsFeeCap` is `true` when the estimate is above it.
 
 **Response `200` when it would be rejected:** `{ "ok": false, "code": "<code>" }`. Codes: `self-send`, `insufficient-balance`, `already-settled`, `contract-paused`, `over-cap`, `invalid-amount`, `simulation-failed`, or `contract-error-<n>` for any other contract error. Simulation failures also include `detail` and `sponsored`.
 
@@ -514,6 +518,7 @@ A single-page dashboard for every relay request, including rejected ones from un
 | Request card | Amount, sender → recipient, status pill, channel badge, five-stage tracker (Received, Validated, Submitted, Confirmed, Settled), human-readable rejection reason |
 | Details view | Relay ID, sender, recipient, phone, signature result, Request ID, nonce, received time, full status timeline, Explorer links for the Payment TX and the Contract TX |
 | Replay audit | Enter a Request ID to call `GET /api/replay-audit/:requestId` |
+| Settlement preview | Enter a sender, a recipient and an amount to call `POST /api/admin/settlement-preview`. Shows the estimated fee, who pays it, the Soroban resources and whether contract v2 would accept the settlement. Nothing is submitted. |
 
 ### 5.1 `GET /api/relay-transactions`
 
@@ -600,6 +605,51 @@ Forces a user's Firestore `xlmBalance` to match the on-chain Stellar balance.
 **Response `200`:** `{ "ok": true, "userId": "firebaseUid123", "xlmBalance": 4815.2886 }`
 
 **Errors:** `404` `user not found` · `400` `user has no walletPublic on file` · `502` `could not read balance from Stellar/Horizon` · `500` `internal error`
+
+### 5.6 `POST /api/admin/settlement-preview`
+
+Simulates a settlement between two users without submitting a transaction. The dashboard's Settlement preview tool calls it. Available when `SETTLEMENT_MODE=v2`. Unlike `POST /api/settlement-preview` it does not use the signed-in user as the sender and it does not check the Firestore balance.
+
+**Request body:**
+```json
+{ "senderId": "atilano", "recipientId": "juan_delacruz", "amount": "25" }
+```
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `senderId` | string | Yes | Sender's UID, username, wallet or phone number |
+| `recipientId` | string | Yes | Recipient's UID, username, wallet or phone number |
+| `amount` | number or string | Yes | Positive, at most 7 decimal places |
+
+**Response `200` when the contract would accept the settlement** (values are an example):
+```json
+{
+  "ok": true,
+  "code": null,
+  "estimatedFeeStroops": "316295",
+  "estimatedFeeXlm": "0.0316295",
+  "sponsored": true,
+  "resources": { "cpuInstructions": 2345678, "readBytes": 1280, "writeBytes": 416 },
+  "feeCapStroops": null,
+  "exceedsFeeCap": false,
+  "sender": "atilano",
+  "recipient": "juan_delacruz"
+}
+```
+
+**Response `200` when it would be rejected:** `{ "ok": false, "code": "<code>", "sender": "...", "recipient": "..." }`. Codes are the same as for `POST /api/settlement-preview`.
+
+**Errors**
+
+| Status | `error` | Cause |
+|---|---|---|
+| `400` | `missing required fields` | `senderId` or `recipientId` is absent |
+| `400` | `invalid amount` (+ `reason`) | Missing, malformed or not positive |
+| `401` | `unauthorized` | Admin key missing or wrong |
+| `404` | `sender not found` / `recipient not found` | The identifier does not resolve to a user with a wallet |
+| `429` | `too many requests, please try again later` | Above the admin action limit |
+| `502` | `preview-failed` | The simulation could not be run |
+| `503` | `preview-unavailable` | `SETTLEMENT_MODE` is `v1` |
 
 ---
 
@@ -698,7 +748,7 @@ received → validated → submitted → failed
 
 Each record keeps `statusHistory` (status, timestamp, optional `detail`). Common `detail` values: `signature-required`, `no-registered-signing-key`, `bad-signature:<reason>`, `duplicate-request`, `nonce-reused`, `invalid-requestid`, `claim-error`, `pin-locked`, `wallet-not-setup`, `incorrect-pin`, `recipient-not-found`, `insufficient-balance`, `self-send`, `unknown-sender`, `malformed-command`, `malformed-transaction`, `sender-not-found`, `xdr-mismatch:<reason>`, `settlement-signer-not-configured`, `settlement-signer-not-enabled`, `internal-error`.
 
-Soroban fields on the record: `sorobanTxHash`, `sorobanContractId`, `sorobanRecordStatus` (`recorded` or `failed`), `sorobanRecordError`. In v2 mode the record also stores `settlementPath` (`v2-atomic`), `feeBumped` and, when a sponsor paid the fee, `feeSponsor`.
+Soroban fields on the record: `sorobanTxHash`, `sorobanContractId`, `sorobanRecordStatus` (`recorded` or `failed`), `sorobanRecordError`. In v2 mode the record also stores `settlementPath` (`v2-atomic`), `feeBumped`, `estimatedFeeStroops` (the fee estimated by the simulation, as a string of stroops) and, when a sponsor paid the fee, `feeSponsor`.
 
 ---
 
@@ -827,6 +877,7 @@ Transaction links are in [docs/week2-evidence.md](docs/week2-evidence.md).
 | `SETTLEMENT_MODE` | `v2` (default) or `v1` |
 | `SOROBAN_V2_CONTRACT_ID` | Contract used in v2 mode. Defaults to `CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM` |
 | `FEE_BUMP_SECRET` | Optional. Secret key of the sponsor account. When unset, the sender pays the network fee |
+| `SETTLEMENT_FEE_CAP_STROOPS` | Optional. A settlement whose estimated fee is above this many stroops is refused with `fee-cap-exceeded` before it is signed. Unset or non-numeric means no cap |
 
 **CLI scripts** (`scripts/`, run from inside that folder): `00-check.sh` checks the setup, `01-build.sh` builds, `02-deploy.sh` deploys and records the result through `03-manifest.sh`, `04-verify-existing.sh` checks the listed contracts and `05-invoke.sh` invokes `get`, `simulate` or `settle` on contract v2, `11-links.sh` prints Stellar Expert links for the manifest and `12-bindings.sh` generates the TypeScript bindings into `bindings/omnipay-settlement`. `00-preflight.sh` runs the preflight checks. Shared settings are in `env.sh`.
 
@@ -844,6 +895,7 @@ Transaction links are in [docs/week2-evidence.md](docs/week2-evidence.md).
 | `/api/contacts` | 30 per minute |
 | `POST /api/privacy-settings` | 20 per minute |
 | `POST /api/settlement-preview` | 20 per minute per user |
+| `POST /api/admin/settlement-preview` | 60 per 10 minutes, shared with the other admin user actions |
 | `POST /api/change-phone` | 5 per hour per user |
 | Admin stream | 5 open streams |
 | User stream | 3 open streams per user |
@@ -870,7 +922,7 @@ Firestore is used for application state only.
 | `usernames` | Client | Username → UID lookup | doc id = lowercased username |
 | `omnipay_events` | Server | Activity/error feed shown in the app | `userId`, `icon`, `message`, `type`, `createdAt` |
 | `omnipay_sms_events` | Server | Inbound-SMS idempotency ledger | `kind`, `status`, `senderPhone`, `messageHash`, `createdAt` |
-| `omnipay_relay_transactions` | Server | Transaction lifecycle ledger behind the dashboard | `channel`, `senderId`, `senderPhone`, `recipient`, `amount`, `signedPayload`, `signatureValidation`, `status`, `statusHistory[]`, `txHash`, `sorobanTxHash`, `sorobanContractId`, `sorobanRecordStatus`, `sorobanRecordError`, `settlementPath`, `feeBumped`, `feeSponsor`, `createdAt`, `updatedAt` |
+| `omnipay_relay_transactions` | Server | Transaction lifecycle ledger behind the dashboard | `channel`, `senderId`, `senderPhone`, `recipient`, `amount`, `signedPayload`, `signatureValidation`, `status`, `statusHistory[]`, `txHash`, `sorobanTxHash`, `sorobanContractId`, `sorobanRecordStatus`, `sorobanRecordError`, `settlementPath`, `feeBumped`, `estimatedFeeStroops`, `feeSponsor`, `createdAt`, `updatedAt` |
 | `relay_requests` | Server (`Relay.js`) | Replay protection: one doc per Request ID, created once | `requestId`, `senderId`, `nonce`, `channel`, `relayId`, `status`, `txHash`, `sorobanTxHash`, `replayCount`, `lastReplayAt`, `lastReplayChannel`, `expiresAt` |
 | `omnipay_used_nonces` | Server (`Relay.js`) | Replay protection: one doc per `senderId:nonce` | `senderId`, `requestId`, `createdAt`, `expiresAt` |
 | `users/{uid}/activity` | Server | Sign-in and security event log | `type`, `device`, `location`, `ip` (masked), `detail`, `createdAt` |

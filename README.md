@@ -89,10 +89,12 @@ See [Status](#status) for what is done and what is still open.
 
 - **Single-transaction relay path:** the relay calls `settle` on contract v2, which moves the XLM and records the Request ID in one transaction. `SETTLEMENT_MODE=v2` is the default, and `SETTLEMENT_MODE=v1` restores the earlier two-step path.
 - **Fee-bump sponsorship:** with `FEE_BUMP_SECRET` set, each v2 settlement is wrapped in a fee-bump transaction and the sponsor account pays the network fee instead of the sender. If the sponsored submission is rejected, the relay submits the plain transaction.
-- **Settlement preview:** `POST /api/settlement-preview` simulates a settlement and returns the estimated fee and whether the contract would accept it, without submitting anything. The send form in the web app shows the result as a "Settlement check" row before the user sends.
+- **Settlement preview:** `POST /api/settlement-preview` simulates a settlement and returns the estimated fee and whether the contract would accept it, without submitting anything. The send form in the web app shows the result as a "Settlement check" row before the user sends. The admin dashboard has a **Settlement preview** tool (`POST /api/admin/settlement-preview`) that also reports the Soroban resources (CPU instructions and ledger read and write bytes) and checks the estimate against an optional fee cap.
+- **Fee visibility on the dashboard:** every v2 request shows whether it was fee-bumped, which account sponsored it, and the estimated network fee from the simulation.
+- **Optional fee cap:** with `SETTLEMENT_FEE_CAP_STROOPS` set, a settlement whose simulated fee is above the cap is refused before it is signed or submitted (`fee-cap-exceeded`). It is off by default.
 - **TypeScript bindings:** generated from the deployed v2 contract by `scripts/12-bindings.sh` into `bindings/omnipay-settlement`.
 - **`stellar.toml`:** served at `/.well-known/stellar.toml` with CORS enabled.
-- **Tests:** 30 contract tests and 28 tests for the settlement module.
+- **Tests:** 30 contract tests and 54 tests for the settlement module.
 - **Evidence:** v2 settlements through the web app and by SMS, a fee-bumped settlement and a rejected duplicate, listed in [`docs/week2-evidence.md`](docs/week2-evidence.md).
 
 ## What Week 3 added (Sprint 1)
@@ -154,6 +156,7 @@ Set each variable once in `.env` (or in the Render dashboard). The server exits 
 | `SOROBAN_V2_CONTRACT_ID` | no | Contract v2 address used when `SETTLEMENT_MODE=v2`. Defaults to `CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM`. |
 | `FEE_BUMP_SECRET` | no | Secret key of the fee sponsor account. When set, v2 settlements are wrapped in a fee-bump transaction paid by this account. When unset, the sender pays the network fee. |
 | `SOROBAN_SETTLE_FUNCTION` | no | Contract function used for settlement. Default `settle`. |
+| `SETTLEMENT_FEE_CAP_STROOPS` | no | Maximum estimated fee in stroops for one v2 settlement. A settlement above it is refused with `fee-cap-exceeded` before it is signed. Unset or non-numeric means no cap. |
 | `SOROBAN_POLL_ATTEMPTS` | no | Confirmation polling attempts. Default `30`. |
 | `SOROBAN_POLL_INTERVAL_MS` | no | Delay between polling attempts. Default `1000`. |
 | `SOROBAN_SEND_ATTEMPTS` | no | Attempts when submitting the contract call. Default `3`. |
@@ -259,6 +262,7 @@ Full request and response details, error codes and examples are in [API_DOCUMENT
 | `GET` | `/api/my-transactions` | Firebase token | The signed-in user's own relay records (latest 200). |
 | `GET` | `/api/my-transactions/stream` | Firebase token | Live stream of the user's records (max 3 per user). |
 | `POST` | `/api/settlement-preview` | Firebase token | Simulates a settlement and returns the estimated fee and the expected outcome. Needs `SETTLEMENT_MODE=v2`. |
+| `POST` | `/api/admin/settlement-preview` | `x-admin-key` | Same simulation for any two users, with the Soroban resources and the fee-cap check. Used by the dashboard. |
 
 `/api/send` example. The `timestamp`, `nonce`, `requestId` and `signature` values are placeholders. Generate real ones with `sign-sms.js --json` (a real timestamp must be within 5 minutes of the server clock).
 
@@ -496,7 +500,7 @@ cd contract && cargo test           # Soroban contract v2 tests (30)
 ```
 
 - **`Signature.test.js` (offline):** payload format (field order, `OMNIPAY-v1` prefix, 7-decimal amount, determinism), valid signatures, tampering of amount, recipient, sender, nonce and request ID, wrong key and flipped signature byte, timestamp window (inside, at the edge, expired, future, non-numeric), and malformed input (missing fields, `|` in a field, non-numeric amount, invalid public key, wrong-length or non-base64 signature).
-- **`Settlement.test.js` (offline, 28 tests):** the single `settle` call (argument order and signing), contract error mapping, submit retries, failure and timeout handling, fee-bump wrapping with the sponsor as fee source, the fallback when the sponsored submission is rejected, and the settlement preview. Last recorded `npm test` run: 112 passed, 5 skipped, 117 total.
+- **`Settlement.test.js` (offline, 54 tests):** the single `settle` call (argument order and signing), contract error mapping, submit retries, failure and timeout handling, fee-bump wrapping with the sponsor as fee source, the fallback when the sponsored submission is rejected, the settlement preview (estimated fee, Soroban resources, contract rejections), the optional fee cap and the estimated fee returned with each settlement.
 - **Live SMS relay tests (5 tests):** enabled with `RUN_LIVE_SMS_TESTS=true` and run against a running server through `/dev/simulate-sms`, so the server must be local. They use a wrong PIN with valid signatures so no funds move. Required variables: `TEST_SENDER_PHONE`, `TEST_SENDER_ID`, `TEST_SENDER_SECRET`, `TEST_RECIPIENT`, `ADMIN_API_KEY` (optional: `TEST_SERVER_URL`, `TEST_WRONG_PIN`). Cases: unsigned `SEND`, tampered signature, expired timestamp, replayed request ID, reused nonce.
 - **`--replay-check`:** one original request, three replays and a nonce reuse through the claim logic, with seven checks (original accepted, replays rejected, nonce reuse rejected, single settlement, single transaction hash, balance unchanged, replay attempts recorded). Expect `RESULT: PASS`.
 - **`--proof-check`:** requires `TEST_SENDER_ID`, `TEST_SENDER_SECRET`, `TEST_SENDER_PIN` and `TEST_RECIPIENT` (optional: `TEST_RECIPIENT_PUBLIC`, `TEST_AMOUNT`, `TEST_UNAUTHORIZED_ID`, `PROOF_SETTLE_WAIT_MS`). Runs a signed `/api/send` success case, a Soroban idempotency case and no-settlement cases, and prints Testnet Explorer links.
@@ -599,6 +603,8 @@ Firestore holds application state only. The Stellar Testnet is the authoritative
 - [x] Relay and web app settle through contract v2 by default (`SETTLEMENT_MODE=v2`), with v1 available as a fallback
 - [x] Fee-bump sponsorship (`FEE_BUMP_SECRET`) and a fee-bumped settlement on Testnet
 - [x] `POST /api/settlement-preview` endpoint, shown as a "Settlement check" in the send form
+- [x] Settlement preview tool on the admin dashboard with the estimated fee and Soroban resources, and an optional fee cap
+- [x] Estimated network fee stored on each v2 relay record and shown on the dashboard next to the fee-bump status
 - [x] Generated TypeScript bindings in `bindings/omnipay-settlement`
 - [x] `stellar.toml` served at `/.well-known/stellar.toml`
 - [x] Evidence recorded in `docs/week2-evidence.md`
@@ -652,6 +658,7 @@ The phone number and email only confirm who owns the account. They do not replac
 
 ## Known limitations
 
+- **Preview figures are estimates:** the fee and the resources (CPU instructions, ledger read and write bytes) come from the RPC simulation. The fee actually charged can differ slightly. The estimated fee is stored only for payments settled after this feature was deployed.
 - **Fee sponsor funds:** the sponsor account holds Testnet XLM and pays the fee of every sponsored settlement. Refill it with Friendbot when it runs low. Without a sponsor, the sender pays the network fee.
 
 - **Two-step settlement (v1 mode):** the XLM payment and the contract record are two separate transactions. If the contract call fails after the payment settled, the record is marked `sorobanRecordStatus: failed` and the dashboard still shows the payment. The contract call is retried up to 3 times within the request. There is no deferred retry after all attempts fail.

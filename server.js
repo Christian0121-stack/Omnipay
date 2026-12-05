@@ -2813,31 +2813,6 @@ app.post('/api/settlement-preview', requireUserToken, settlementPreviewLimiter, 
     return res.status(502).json({ error: 'preview-failed' });
   }
 });
-app.post('/api/admin/settlement-preview', requireAdminKey, adminUserActionLimiter, async (req, res) => {
-  if (!settlementV2) return res.status(503).json({ error: 'preview-unavailable' });
-  const { senderId, recipientId, amount } = req.body || {};
-  if (!senderId || !recipientId) return res.status(400).json({ error: 'missing required fields' });
-  const amountResult = parseStrictAmount(amount);
-  if (!amountResult.ok) return res.status(400).json({ error: 'invalid amount', reason: amountResult.reason });
-  try {
-    const sender = await findRecipient(String(senderId));
-    if (!sender || !sender.walletPublic) return res.status(404).json({ error: 'sender not found' });
-    const recipient = await findRecipient(String(recipientId));
-    if (!recipient || !recipient.walletPublic) return res.status(404).json({ error: 'recipient not found' });
-    const parties = { sender: sender.username || '', recipient: recipient.username || '' };
-    if (recipient.id === sender.id) return res.json({ ok: false, code: 'self-send', ...parties });
-    const preview = await settlementV2.preview({
-      requestId: crypto.randomBytes(16).toString('hex'),
-      from: sender.walletPublic,
-      to: recipient.walletPublic,
-      amount: amountResult.amount,
-    });
-    return res.json({ ...preview, ...parties });
-  } catch (err) {
-    log('error', 'settlement', `Admin preview failed: ${err.message}`);
-    return res.status(502).json({ error: 'preview-failed' });
-  }
-});
 app.post('/dev/simulate-sms', async (req, res) => {
   const ip = req.socket.remoteAddress || '';
   if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip)) {
@@ -3033,6 +3008,32 @@ const adminUserActionLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'too many requests, please try again later' },
+});
+
+app.post('/api/admin/settlement-preview', requireAdminKey, adminUserActionLimiter, async (req, res) => {
+  if (!settlementV2) return res.status(503).json({ error: 'preview-unavailable' });
+  const { senderId, recipientId, amount } = req.body || {};
+  if (!senderId || !recipientId) return res.status(400).json({ error: 'missing required fields' });
+  const amountResult = parseStrictAmount(amount);
+  if (!amountResult.ok) return res.status(400).json({ error: 'invalid amount', reason: amountResult.reason });
+  try {
+    const sender = await findRecipient(String(senderId));
+    if (!sender || !sender.walletPublic) return res.status(404).json({ error: 'sender not found' });
+    const recipient = await findRecipient(String(recipientId));
+    if (!recipient || !recipient.walletPublic) return res.status(404).json({ error: 'recipient not found' });
+    const parties = { sender: sender.username || '', recipient: recipient.username || '' };
+    if (recipient.id === sender.id) return res.json({ ok: false, code: 'self-send', ...parties });
+    const preview = await settlementV2.preview({
+      requestId: crypto.randomBytes(16).toString('hex'),
+      from: sender.walletPublic,
+      to: recipient.walletPublic,
+      amount: amountResult.amount,
+    });
+    return res.json({ ...preview, ...parties });
+  } catch (err) {
+    log('error', 'settlement', `Admin preview failed: ${err.message}`);
+    return res.status(502).json({ error: 'preview-failed' });
+  }
 });
 
 function adminUserView(id, data) {

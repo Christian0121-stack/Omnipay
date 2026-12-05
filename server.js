@@ -1689,6 +1689,7 @@ app.post('/api/support-uploads', supportIpLimiter, requireUserToken, supportUser
     return res.status(400).json({ error: 'invalid image' });
   }
   const note = String(body.note || '').trim().slice(0, 200);
+  const userType = ['new', 'repeat'].includes(String(body.userType)) ? String(body.userType) : '';
   try {
     const snap = await usersCol().doc(req.authUid).get();
     if (!snap.exists) return res.status(404).json({ error: 'account not found' });
@@ -1698,6 +1699,7 @@ app.post('/api/support-uploads', supportIpLimiter, requireUserToken, supportUser
       username: String(user.username || ''),
       name: String(user.name || ''),
       note,
+      userType,
       image: body.image,
       thumb: body.thumb,
       size: body.image.length,
@@ -3083,6 +3085,7 @@ app.get('/api/admin/support-uploads', requireAdminKey, adminUserActionLimiter, a
         username: u.username || '',
         name: u.name || '',
         note: u.note || '',
+        userType: u.userType || '',
         thumb: u.thumb || '',
         size: Number(u.size) || 0,
         createdAt: Number(u.createdAt) || 0,
@@ -3108,6 +3111,7 @@ app.get('/api/admin/support-uploads/:id', requireAdminKey, adminUserActionLimite
       username: u.username || '',
       name: u.name || '',
       note: u.note || '',
+      userType: u.userType || '',
       image: u.image || '',
       createdAt: Number(u.createdAt) || 0,
     });

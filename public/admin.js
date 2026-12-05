@@ -866,6 +866,12 @@
     if (name === 'uploads' && !state.uploadsLoaded) loadUploads();
   }
 
+  function userTypeLabel(type) {
+    if (type === 'new') return 'New user';
+    if (type === 'repeat') return 'Repeat user';
+    return '—';
+  }
+
   function renderUploads() {
     var list = $('uploadsList');
     var scoped = filteredUploads();
@@ -946,7 +952,7 @@
         return '<button type="button" class="up-tile" data-upload="' + esc(u.id) + '">'
           + '<img alt="" loading="lazy" src="' + esc(u.thumb) + '">'
           + '<span class="up-tile-t">' + esc(fmtClock(ms) || '—') + '</span>'
-          + (u.note ? '<span class="up-tile-n">' + esc(u.note) + '</span>' : '')
+          + (u.userType ? '<span class="up-tile-n">' + esc(userTypeLabel(u.userType)) + (u.note ? ' · ' + esc(u.note) : '') + '</span>' : (u.note ? '<span class="up-tile-n">' + esc(u.note) + '</span>' : ''))
           + '</button>';
       }).join('');
       return '<section class="up-day"><div class="up-day-h"><span>' + esc(fmtDayLong(k)) + '</span><em>' + byDay[k].length + '</em></div>'
@@ -1020,6 +1026,7 @@
         '<dl class="kv" style="margin-top:14px;">' +
           '<dt>Uploaded</dt><dd>' + esc(fmtTime(anyMs(data.createdAt))) + '</dd>' +
           '<dt>User</dt><dd>' + esc(data.name || '—') + (data.username ? ' (@' + esc(data.username) + ')' : '') + '</dd>' +
+          '<dt>User type</dt><dd>' + esc(userTypeLabel(data.userType)) + '</dd>' +
           '<dt>Note</dt><dd>' + esc(data.note || '—') + '</dd>' +
         '</dl>';
     } catch (e) {

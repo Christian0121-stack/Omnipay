@@ -1,3 +1,10 @@
 .env
 serviceAccountKey.json
 node_modules/
+contract/target/
+contract/test_snapshots/
+
+firestore-backup-*/
+export-firestore.js
+get-test-secret.js
+test-output.txt

@@ -533,3 +533,51 @@ fn version_is_three() {
     let c = setup();
     assert_eq!(c.client.version(), 3);
 }
+
+// ---------- shared vector with Signature.js v2 ----------
+
+const VECTOR_NETWORK_ID: &str = "cee0302d59844d32bdca915c8203dd44b33fbb7edc19051ea37abedf28ecd472";
+const VECTOR_PAYLOAD: &str = "4f4d4e495041592d7632cee0302d59844d32bdca915c8203dd44b33fbb7edc19051ea37abedf28ecd47200000012000000017cc336bf4b3e72bfc0a058b8315cd3f6c9854b5c4bdfff36522e6e51083113b90000000e0000000c7265712d766563746f722d310000001200000000000000008a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c0000001200000000000000008139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b3940000001200000001d7928b72c2703ccfeaf7eb9ff4ef4d504a55a8b979fc9b450ea2c842b4d1ce6100000000000000000000000000bc614e000000000000002a000000006b49d458";
+
+fn from_hex(text: &str) -> std::vec::Vec<u8> {
+    (0..text.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
+        .collect()
+}
+
+#[test]
+fn payload_matches_the_signature_js_vector() {
+    let env = Env::default();
+    let contract_id = Address::from_str(
+        &env,
+        "CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM",
+    );
+    env.register_at(&contract_id, SettlementContract, ());
+    let network_id: [u8; 32] = from_hex(VECTOR_NETWORK_ID).try_into().unwrap();
+    env.ledger().with_mut(|l| l.network_id = network_id);
+    let client = SettlementContractClient::new(&env, &contract_id);
+
+    let payload = client.payload(
+        &String::from_str(&env, "req-vector-1"),
+        &Address::from_str(
+            &env,
+            "GCFIRY65OQE7DFP5KLNS2PF2LVZMUZYJX4OZIEQ36N2IQANUB5XVYOJR",
+        ),
+        &Address::from_str(
+            &env,
+            "GCATS5YOVB6ROX2WUNKGNQ2MP3GMXDMKSG2O4N5CLX3A6W4PZGZZI55U",
+        ),
+        &Address::from_str(
+            &env,
+            "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+        ),
+        &12_345_678,
+        &42,
+        &1_800_000_600,
+    );
+
+    let mut actual = std::vec![0u8; payload.len() as usize];
+    payload.copy_into_slice(&mut actual);
+    assert_eq!(actual, from_hex(VECTOR_PAYLOAD));
+}

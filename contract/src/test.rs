@@ -249,9 +249,9 @@ fn upgrade_requires_admin() {
 // ---------- views & events ----------
 
 #[test]
-fn version_is_two() {
+fn version_is_three() {
     let c = setup();
-    assert_eq!(c.client.version(), 2);
+    assert_eq!(c.client.version(), 3);
 }
 
 #[test]

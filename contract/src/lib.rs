@@ -22,6 +22,9 @@ const KEY_TTL_EXTEND_TO: u32 = 90 * LEDGERS_PER_DAY;
 
 pub const CONTRACT_VERSION: u32 = 3;
 
+/// Layout version of the stored data. A v2 contract has no entry, which reads as 2.
+pub const STORAGE_VERSION: u32 = 3;
+
 /// A signed payment is valid for at most this many seconds after it is submitted.
 pub const MAX_SIGNATURE_VALIDITY_SECS: u64 = 86_400;
 
@@ -45,6 +48,7 @@ pub enum Error {
     SignatureExpired = 11,
     ExpiryTooFar = 12,
     NonceUsed = 13,
+    AlreadyMigrated = 14,
 }
 
 #[contracttype]
@@ -83,6 +87,7 @@ pub enum DataKey {
     Settlement(String),
     Key(Address),
     Nonce(Address, u64),
+    StorageVersion,
 }
 
 #[contract]
@@ -108,6 +113,13 @@ fn bump_instance(env: &Env) {
     env.storage()
         .instance()
         .extend_ttl(INSTANCE_TTL_THRESHOLD, INSTANCE_TTL_EXTEND_TO);
+}
+
+fn stored_storage_version(env: &Env) -> u32 {
+    env.storage()
+        .instance()
+        .get(&DataKey::StorageVersion)
+        .unwrap_or(2)
 }
 
 fn registered_key(env: &Env, account: &Address) -> Option<BytesN<32>> {
@@ -231,6 +243,9 @@ impl SettlementContract {
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.storage().instance().set(&DataKey::Paused, &false);
         env.storage().instance().set(&DataKey::Cap, &0i128);
+        env.storage()
+            .instance()
+            .set(&DataKey::StorageVersion, &STORAGE_VERSION);
         bump_instance(&env);
         env.events().publish((symbol_short!("init"),), admin);
         Ok(())
@@ -280,6 +295,23 @@ impl SettlementContract {
             .update_current_contract_wasm(new_wasm_hash.clone());
         env.events()
             .publish((symbol_short!("upgraded"),), new_wasm_hash);
+        Ok(())
+    }
+
+    /// Run once, by the admin, right after upgrading a v2 contract to this Wasm.
+    /// Existing settlements, the admin, the pause flag and the cap are left untouched.
+    pub fn migrate(env: Env, caller: Address) -> Result<(), Error> {
+        require_admin(&env, &caller)?;
+        let from = stored_storage_version(&env);
+        if from >= STORAGE_VERSION {
+            return Err(Error::AlreadyMigrated);
+        }
+        env.storage()
+            .instance()
+            .set(&DataKey::StorageVersion, &STORAGE_VERSION);
+        bump_instance(&env);
+        env.events()
+            .publish((symbol_short!("migrated"),), (from, STORAGE_VERSION));
         Ok(())
     }
 
@@ -451,9 +483,15 @@ impl SettlementContract {
     pub fn version(_env: Env) -> u32 {
         CONTRACT_VERSION
     }
+
+    pub fn storage_version(env: Env) -> u32 {
+        stored_storage_version(&env)
+    }
 }
 
 #[cfg(test)]
 mod test;
+#[cfg(test)]
+mod test_migrate;
 #[cfg(test)]
 mod test_signed;

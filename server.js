@@ -411,7 +411,8 @@ const settlementV2 = SETTLEMENT_V2
       feeCapStroops: SETTLEMENT_FEE_CAP_STROOPS,
     })
   : null;
-const { buildSignedPayloadString, verifySignature, SIGNATURE_MAX_SKEW_MS } = require('./Signature');
+const { buildSignedPayloadString, verifySignature, verifySignatureV2, SIGNATURE_MAX_SKEW_MS } = require('./Signature');
+const { createSignedPayments } = require('./SignedPayments');
 const { createRelay } = require('./Relay');
 const {
   signedRequestsCol,
@@ -852,7 +853,7 @@ function parseCommand(text) {
   }
   return { type: 'UNKNOWN' };
 }
-async function executeSend({ sender, recipient, amount, mode, relayId, requestId }) {
+async function executeSend({ sender, recipient, amount, mode, relayId, requestId, signed }) {
   if ((sender.xlmBalance || 0) < amount) {
     await updateRelayStatus(relayId, RELAY_STATUS.VALIDATION_FAILED, { detail: 'insufficient-balance' });
     return { ok: false, code: 'insufficient-balance', senderBalance: sender.xlmBalance || 0 };
@@ -893,12 +894,15 @@ async function executeSend({ sender, recipient, amount, mode, relayId, requestId
     let estimatedFeeStroops = null;
     if (SETTLEMENT_V2) {
       try {
-        const settled = await settlementV2.settleAtomicDetailed({
+        const settleArgs = {
           requestId: requestId || relayId,
           from: sender.walletPublic,
           to: recipient.walletPublic,
           amount,
-        });
+        };
+        const settled = signed
+          ? await settlementV2.settleSignedDetailed({ ...settleArgs, ...signed })
+          : await settlementV2.settleAtomicDetailed(settleArgs);
         txHash = settled.hash;
         feeBumped = settled.feeBumped;
         estimatedFeeStroops = settled.feeStroops || null;
@@ -2777,6 +2781,28 @@ app.post('/api/send', paymentEndpointLimiter, async (req, res) => {
     return res.status(500).json({ error: 'internal error', relayId });
   }
 });
+const signedPayments = createSignedPayments({
+  StellarSdk,
+  settlement: settlementV2,
+  verifySignatureV2,
+  networkPassphrase: NETWORK_PASSPHRASE,
+  contractId: SOROBAN_V2_CONTRACT_ID,
+  getUser: async (uid) => {
+    const doc = await usersCol().doc(String(uid)).get();
+    return doc.exists ? { id: doc.id, ...doc.data() } : null;
+  },
+  findRecipient,
+  parseStrictAmount,
+  createRelayRecord,
+  updateRelayStatus,
+  validationFailedStatus: RELAY_STATUS.VALIDATION_FAILED,
+  executeSend,
+  isSignerEnabled: isSettlementSignerEnabled,
+  log,
+});
+app.post('/api/wallet/register-key', requireUserToken, paymentEndpointLimiter, signedPayments.registerKey);
+app.post('/api/send-signed', requireUserToken, paymentEndpointLimiter, signedPayments.sendSigned);
+
 const settlementPreviewLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 20,

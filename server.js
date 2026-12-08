@@ -1661,14 +1661,14 @@ const supportUploadsCol = () => db.collection('omnipay_support_uploads');
 const supportJsonParser = express.json({ limit: '700kb' });
 const supportIpLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: 20,
+  max: 120,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'too many requests, please try again later' },
 });
 const supportUserLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
-  max: 60,
+  max: 1000,
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) => `support:${req.authUid || 'anon'}`,

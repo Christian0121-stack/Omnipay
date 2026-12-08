@@ -4055,7 +4055,6 @@ function closeModal(id) {
   document.getElementById(id).classList.remove('show');
   if (id === 'helpModal') { collapseHelpFaq(); clearHelpShot(); }
 }
-var HELP_SHOT_MAX = 20;
 var helpShots = [];
 
 var helpShotBusy = false;
@@ -4087,11 +4086,6 @@ function pickHelpShot(e) {
     setHelpShotMsg('Please sign in with an internet connection to send a screenshot. If you are already signed in, log out and sign in again.');
     return false;
   }
-  if (helpShots.length >= HELP_SHOT_MAX) {
-    if (e) e.preventDefault();
-    setHelpShotMsg('You can send up to ' + HELP_SHOT_MAX + ' screenshots at a time.');
-    return false;
-  }
   var input = document.getElementById('helpShotInput');
   if (input) input.value = '';
   return true;
@@ -4120,7 +4114,7 @@ function renderHelpShots() {
     cell.appendChild(x);
     grid.appendChild(cell);
   });
-  if (count) count.textContent = helpShots.length + ' of ' + HELP_SHOT_MAX + ' screenshots' + (helpShots.length < HELP_SHOT_MAX ? ' \u00b7 tap "Send a screenshot" to add more' : '');
+  if (count) count.textContent = helpShots.length + (helpShots.length === 1 ? ' screenshot' : ' screenshots') + ' \u00b7 tap "Send a screenshot" to add more';
   box.style.display = helpShots.length ? 'block' : 'none';
 }
 
@@ -4176,10 +4170,8 @@ function prepareHelpShot(file) {
 async function onHelpShotPicked(input) {
   var files = Array.prototype.slice.call((input && input.files) || []);
   if (!files.length) return;
-  var room = HELP_SHOT_MAX - helpShots.length;
-  var skipped = files.length > room;
   var failed = false;
-  var count = Math.min(files.length, room);
+  var count = files.length;
   try {
     for (var i = 0; i < count; i++) {
       setHelpShotBusy(count > 1 ? 'Preparing screenshot ' + (i + 1) + ' of ' + count + '...' : 'Preparing screenshot...');
@@ -4192,7 +4184,6 @@ async function onHelpShotPicked(input) {
   input.value = '';
   renderHelpShots();
   if (failed) setHelpShotMsg('Some images could not be used. Choose PNG, JPG or WebP under 15 MB.');
-  else if (skipped) setHelpShotMsg('Only ' + HELP_SHOT_MAX + ' screenshots can be sent at a time.');
 }
 
 async function sendHelpShot() {

@@ -13,8 +13,16 @@ function createSep10({
   sessionTtlSeconds = 3600,
   now = () => Date.now(),
 }) {
-  const enabled = Boolean(signingSecret && jwtSecret && homeDomain);
-  const serverKeypair = enabled ? StellarSdk.Keypair.fromSecret(signingSecret) : null;
+  let enabled = Boolean(signingSecret && jwtSecret && homeDomain);
+  let serverKeypair = null;
+  if (enabled) {
+    try {
+      serverKeypair = StellarSdk.Keypair.fromSecret(signingSecret);
+    } catch (err) {
+      enabled = false;
+      console.warn('[sep10] SEP10_SIGNING_SECRET is not a valid Stellar secret key; SEP-10 is disabled');
+    }
+  }
   const authDomain = webAuthDomain || homeDomain;
   const issuer = `https://${authDomain}/auth`;
   const usedChallenges = new Map();

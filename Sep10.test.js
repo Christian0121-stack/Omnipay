@@ -62,6 +62,17 @@ describe('challenge', () => {
     expect(sep.enabled).toBe(false);
     expect(() => sep.createChallenge(client.publicKey())).toThrow(expect.objectContaining({ code: 'sep10-disabled' }));
   });
+
+  test('stays disabled instead of throwing when the signing secret is invalid', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    let sep;
+    expect(() => { sep = make({ signingSecret: 'not-a-secret' }); }).not.toThrow();
+    expect(sep.enabled).toBe(false);
+    expect(sep.signingKey).toBeNull();
+    expect(warn).toHaveBeenCalled();
+    expect(() => sep.createChallenge(client.publicKey())).toThrow(expect.objectContaining({ code: 'sep10-disabled' }));
+    warn.mockRestore();
+  });
 });
 
 describe('response', () => {

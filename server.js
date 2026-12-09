@@ -413,6 +413,7 @@ const settlementV2 = SETTLEMENT_V2
   : null;
 const { buildSignedPayloadString, verifySignature, verifySignatureV2, SIGNATURE_MAX_SKEW_MS } = require('./Signature');
 const { createSignedPayments } = require('./SignedPayments');
+const { createSep10 } = require('./Sep10');
 const { createRelay } = require('./Relay');
 const {
   signedRequestsCol,
@@ -1335,6 +1336,9 @@ function buildStellarToml() {
   const text = (value) => JSON.stringify(String(value));
   const lines = ['VERSION="2.0.0"', `NETWORK_PASSPHRASE=${text(NETWORK_PASSPHRASE)}`];
   if (feeBumpKeypair) lines.push(`ACCOUNTS=[${text(feeBumpKeypair.publicKey())}]`);
+  if (sep10.enabled) {
+    lines.push(`WEB_AUTH_ENDPOINT=${text(`https://${sep10.homeDomain}/auth`)}`, `SIGNING_KEY=${text(sep10.signingKey)}`);
+  }
   lines.push(
     '',
     '[DOCUMENTATION]',
@@ -2781,6 +2785,58 @@ app.post('/api/send', paymentEndpointLimiter, async (req, res) => {
     return res.status(500).json({ error: 'internal error', relayId });
   }
 });
+const sep10HomeDomain = (process.env.SEP10_HOME_DOMAIN || '').trim()
+  || (() => {
+    try {
+      return new URL(resolveAppBaseUrl() || 'https://omnipay.website').host;
+    } catch (err) {
+      return 'omnipay.website';
+    }
+  })();
+const sep10 = createSep10({
+  StellarSdk,
+  signingSecret: (process.env.SEP10_SIGNING_SECRET || '').trim(),
+  jwtSecret: (process.env.SEP10_JWT_SECRET || '').trim(),
+  homeDomain: sep10HomeDomain,
+  networkPassphrase: NETWORK_PASSPHRASE,
+});
+const sep10Limiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'too many requests, please try again later' },
+});
+function sep10Cors(_req, res, next) {
+  res.set({
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Cache-Control': 'no-store',
+  });
+  next();
+}
+app.options('/auth', sep10Cors, (_req, res) => res.sendStatus(204));
+app.get('/auth', sep10Cors, sep10Limiter, (req, res) => {
+  if (!sep10.enabled) return res.status(503).json({ error: 'sep10-disabled' });
+  try {
+    return res.json(sep10.createChallenge(String(req.query.account || '')));
+  } catch (err) {
+    return res.status(err.code === 'invalid-account' ? 400 : 500).json({ error: err.code || 'internal error' });
+  }
+});
+app.post('/auth', sep10Cors, sep10Limiter, express.json({ limit: '20kb' }), express.urlencoded({ extended: false, limit: '20kb' }), (req, res) => {
+  if (!sep10.enabled) return res.status(503).json({ error: 'sep10-disabled' });
+  try {
+    const result = sep10.redeemChallenge((req.body || {}).transaction);
+    log('ok', 'sep10', `Session issued for ${result.claims.sub.slice(0, 8)}...`);
+    return res.json({ token: result.token });
+  } catch (err) {
+    log('warn', 'sep10', `Challenge rejected: ${err.code || err.message}`);
+    return res.status(400).json({ error: err.code || 'internal error' });
+  }
+});
+
 const signedPayments = createSignedPayments({
   StellarSdk,
   settlement: settlementV2,
@@ -2798,10 +2854,11 @@ const signedPayments = createSignedPayments({
   validationFailedStatus: RELAY_STATUS.VALIDATION_FAILED,
   executeSend,
   isSignerEnabled: isSettlementSignerEnabled,
+  walletSessionRequired: sep10.enabled,
   log,
 });
-app.post('/api/wallet/register-key', requireUserToken, paymentEndpointLimiter, signedPayments.registerKey);
-app.post('/api/send-signed', requireUserToken, paymentEndpointLimiter, signedPayments.sendSigned);
+app.post('/api/wallet/register-key', requireUserToken, sep10.requireWalletSession, paymentEndpointLimiter, signedPayments.registerKey);
+app.post('/api/send-signed', requireUserToken, sep10.requireWalletSession, paymentEndpointLimiter, signedPayments.sendSigned);
 
 const settlementPreviewLimiter = rateLimit({
   windowMs: 60 * 1000,

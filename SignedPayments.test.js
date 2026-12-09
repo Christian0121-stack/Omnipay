@@ -214,3 +214,41 @@ describe('registerKey', () => {
     expect(r.body.error).toBe('contract-paused');
   });
 });
+
+describe('wallet session binding', () => {
+  const session = (sub) => ({ sub });
+
+  test('accepts a session for the sender wallet', async () => {
+    const { deps, handlers } = setup({ walletSessionRequired: true });
+    const r = res();
+    await handlers.sendSigned({ authUid: 'u1', walletSession: session(sender.walletPublic), body: body() }, r);
+    expect(r.statusCode).toBe(200);
+    expect(deps.executeSend).toHaveBeenCalled();
+  });
+
+  test('rejects a session for a different wallet', async () => {
+    const { deps, handlers } = setup({ walletSessionRequired: true });
+    const r = res();
+    await handlers.sendSigned({ authUid: 'u1', walletSession: session(recipient.walletPublic), body: body() }, r);
+    expect(r.statusCode).toBe(401);
+    expect(r.body.error).toBe('wallet-session-mismatch');
+    expect(deps.executeSend).not.toHaveBeenCalled();
+  });
+
+  test('rejects a request without a session', async () => {
+    const { deps, handlers } = setup({ walletSessionRequired: true });
+    const r = res();
+    await handlers.sendSigned({ authUid: 'u1', body: body() }, r);
+    expect(r.statusCode).toBe(401);
+    expect(deps.executeSend).not.toHaveBeenCalled();
+  });
+
+  test('also guards key registration', async () => {
+    const { deps, handlers } = setup({ walletSessionRequired: true });
+    deps.settlement.getRegisteredKey.mockResolvedValue(null);
+    const r = res();
+    await handlers.registerKey({ authUid: 'u1', walletSession: session(recipient.walletPublic) }, r);
+    expect(r.statusCode).toBe(401);
+    expect(deps.settlement.registerKeyDetailed).not.toHaveBeenCalled();
+  });
+});

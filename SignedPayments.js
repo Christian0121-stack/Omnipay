@@ -14,6 +14,7 @@ function createSignedPayments({
   validationFailedStatus,
   executeSend,
   isSignerEnabled,
+  walletSessionRequired = false,
   log,
   now = () => Date.now(),
 }) {
@@ -28,6 +29,13 @@ function createSignedPayments({
     if (!sender.walletPublic) {
       res.status(400).json({ error: 'wallet-not-setup' });
       return null;
+    }
+    if (walletSessionRequired) {
+      const session = req.walletSession;
+      if (!session || session.sub !== sender.walletPublic) {
+        res.status(401).json({ error: 'wallet-session-mismatch' });
+        return null;
+      }
     }
     return sender;
   }

@@ -7,9 +7,17 @@ const CONTRACT_ERRORS = {
   6: 'not-admin',
   7: 'not-initialized',
   8: 'already-initialized',
+  9: 'key-not-registered',
+  10: 'signature-required',
+  11: 'signature-expired',
+  12: 'expiry-too-far',
+  13: 'nonce-used',
+  14: 'already-migrated',
+  15: 'key-unchanged',
 };
 
 function contractErrorCode(message) {
+  if (/Error\(Crypto,/.test(String(message || ''))) return 'invalid-signature';
   const match = /Error\(Contract, #(\d+)\)/.exec(String(message || ''));
   if (!match) return null;
   return CONTRACT_ERRORS[match[1]] || `contract-error-${match[1]}`;
@@ -120,9 +128,8 @@ function createSettlement({
     return submission;
   }
 
-  async function settleAtomicDetailed({ requestId, from, to, amount }) {
+  async function submitContractTransaction(tx) {
     const server = getServer();
-    const tx = await buildSettleTx({ requestId, from, to, amount });
 
     let prepared;
     try {
@@ -163,6 +170,119 @@ function createSettlement({
     return { hash: submission.hash, feeBumped, feeStroops };
   }
 
+  async function settleAtomicDetailed({ requestId, from, to, amount }) {
+    const tx = await buildSettleTx({ requestId, from, to, amount });
+    return submitContractTransaction(tx);
+  }
+
+  async function buildContractTx(source, functionName, args) {
+    const server = getServer();
+    const sourceAccount = await server.getAccount(source);
+    const contract = new StellarSdk.Contract(contractId);
+    return new StellarSdk.TransactionBuilder(sourceAccount, {
+      fee: StellarSdk.BASE_FEE,
+      networkPassphrase,
+    })
+      .addOperation(contract.call(functionName, ...args))
+      .setTimeout(60)
+      .build();
+  }
+
+  function parseSignature(signature) {
+    const bytes = Buffer.isBuffer(signature) ? signature : Buffer.from(String(signature || ''), 'base64');
+    if (bytes.length !== 64) throw fail('malformed-signature', 'signature must be 64 bytes');
+    return bytes;
+  }
+
+  function parseU64(value, name) {
+    const text = typeof value === 'bigint' ? value.toString() : String(value);
+    if (!/^\d+$/.test(text) || BigInt(text) > 18446744073709551615n) throw fail(`invalid-${name}`, `${name} must be an unsigned 64-bit integer`);
+    return BigInt(text);
+  }
+
+  async function buildSettleSignedTx({ requestId, from, to, amount, nonce, expiresAt, signature }) {
+    const sig = parseSignature(signature);
+    const nonceValue = parseU64(nonce, 'nonce');
+    const expiryValue = parseU64(expiresAt, 'expiry');
+    const tokenId = StellarSdk.Asset.native().contractId(networkPassphrase);
+    return buildContractTx(from, 'settle_signed', [
+      StellarSdk.nativeToScVal(String(requestId), { type: 'string' }),
+      new StellarSdk.Address(from).toScVal(),
+      new StellarSdk.Address(to).toScVal(),
+      new StellarSdk.Address(tokenId).toScVal(),
+      StellarSdk.nativeToScVal(amountToStroops(amount), { type: 'i128' }),
+      StellarSdk.nativeToScVal(nonceValue, { type: 'u64' }),
+      StellarSdk.nativeToScVal(expiryValue, { type: 'u64' }),
+      StellarSdk.xdr.ScVal.scvBytes(sig),
+    ]);
+  }
+
+  async function settleSignedDetailed(args) {
+    const tx = await buildSettleSignedTx(args);
+    return submitContractTransaction(tx);
+  }
+
+  async function settleSigned(args) {
+    const result = await settleSignedDetailed(args);
+    return result.hash;
+  }
+
+  async function registerKeyDetailed({ account, publicKey }) {
+    if (!StellarSdk.StrKey.isValidEd25519PublicKey(String(publicKey || ''))) {
+      throw fail('invalid-public-key', 'publicKey must be a Stellar account address');
+    }
+    const raw = StellarSdk.StrKey.decodeEd25519PublicKey(publicKey);
+    const tx = await buildContractTx(account, 'register_key', [
+      new StellarSdk.Address(account).toScVal(),
+      StellarSdk.xdr.ScVal.scvBytes(raw),
+    ]);
+    return submitContractTransaction(tx);
+  }
+
+  async function registerKey(args) {
+    const result = await registerKeyDetailed(args);
+    return result.hash;
+  }
+
+  async function rotateKeyDetailed({ account, publicKey }) {
+    if (!StellarSdk.StrKey.isValidEd25519PublicKey(String(publicKey || ''))) {
+      throw fail('invalid-public-key', 'publicKey must be a Stellar account address');
+    }
+    const raw = StellarSdk.StrKey.decodeEd25519PublicKey(publicKey);
+    const tx = await buildContractTx(account, 'rotate_key', [
+      new StellarSdk.Address(account).toScVal(),
+      StellarSdk.xdr.ScVal.scvBytes(raw),
+    ]);
+    return submitContractTransaction(tx);
+  }
+
+  async function rotateKey(args) {
+    const result = await rotateKeyDetailed(args);
+    return result.hash;
+  }
+
+  async function revokeKeyDetailed({ account }) {
+    const tx = await buildContractTx(account, 'revoke_key', [new StellarSdk.Address(account).toScVal()]);
+    return submitContractTransaction(tx);
+  }
+
+  async function revokeKey(args) {
+    const result = await revokeKeyDetailed(args);
+    return result.hash;
+  }
+
+  async function getRegisteredKey({ account }) {
+    const server = getServer();
+    const tx = await buildContractTx(account, 'get_key', [new StellarSdk.Address(account).toScVal()]);
+    const simulation = await server.simulateTransaction(tx);
+    if (simulation.error) throw fail('simulation-failed', String(simulation.error).slice(0, 200));
+    const retval = simulation.result && simulation.result.retval;
+    if (!retval) return null;
+    const native = StellarSdk.scValToNative(retval);
+    if (!native) return null;
+    return StellarSdk.StrKey.encodeEd25519PublicKey(Buffer.from(native));
+  }
+
   async function settleAtomic(args) {
     const result = await settleAtomicDetailed(args);
     return result.hash;
@@ -194,7 +314,20 @@ function createSettlement({
     };
   }
 
-  return { settleAtomic, settleAtomicDetailed, preview };
+  return {
+    settleAtomic,
+    settleAtomicDetailed,
+    settleSigned,
+    settleSignedDetailed,
+    registerKey,
+    registerKeyDetailed,
+    rotateKey,
+    rotateKeyDetailed,
+    revokeKey,
+    revokeKeyDetailed,
+    getRegisteredKey,
+    preview,
+  };
 }
 
 module.exports = { createSettlement, contractErrorCode, amountToStroops, CONTRACT_ERRORS };

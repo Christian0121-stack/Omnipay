@@ -49,6 +49,7 @@ pub enum Error {
     ExpiryTooFar = 12,
     NonceUsed = 13,
     AlreadyMigrated = 14,
+    KeyUnchanged = 15,
 }
 
 #[contracttype]
@@ -330,6 +331,29 @@ impl SettlementContract {
             .publish((symbol_short!("key_set"), account), public_key);
     }
 
+    /// Replace the registered key of `account` with `new_public_key`. Only the account
+    /// itself can do this, it needs an active key to replace, and the new key must differ.
+    /// The old key stops working at once; used nonces stay used.
+    pub fn rotate_key(
+        env: Env,
+        account: Address,
+        new_public_key: BytesN<32>,
+    ) -> Result<(), Error> {
+        account.require_auth();
+        let old_key = registered_key(&env, &account).ok_or(Error::KeyNotRegistered)?;
+        if old_key == new_public_key {
+            return Err(Error::KeyUnchanged);
+        }
+        let key = DataKey::Key(account.clone());
+        env.storage().persistent().set(&key, &new_public_key);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, KEY_TTL_THRESHOLD, KEY_TTL_EXTEND_TO);
+        env.events()
+            .publish((symbol_short!("key_rot"), account), (old_key, new_public_key));
+        Ok(())
+    }
+
     /// Remove the registered key. The account goes back to plain `settle`.
     pub fn revoke_key(env: Env, account: Address) {
         account.require_auth();
@@ -493,5 +517,7 @@ impl SettlementContract {
 mod test;
 #[cfg(test)]
 mod test_migrate;
+#[cfg(test)]
+mod test_rotate;
 #[cfg(test)]
 mod test_signed;

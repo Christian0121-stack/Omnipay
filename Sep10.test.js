@@ -228,3 +228,65 @@ describe('requireWalletSession', () => {
     expect(r.statusCode).toBe(503);
   });
 });
+
+describe('requireWalletSessionWhen', () => {
+  function sessionFor(sep, kp) {
+    const { transaction } = sep.createChallenge(kp.publicKey());
+    return sep.redeemChallenge(signChallenge(transaction, [kp])).token;
+  }
+
+  test('requires a session when SEP-10 is on and the route requires it', () => {
+    const r = res();
+    const next = jest.fn();
+    make().requireWalletSessionWhen(true)({ headers: {} }, r, next);
+    expect(r.statusCode).toBe(401);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  test('lets a valid session through and exposes its claims', () => {
+    const sep = make();
+    const req = { headers: { 'x-wallet-session': sessionFor(sep, client) } };
+    const next = jest.fn();
+    sep.requireWalletSessionWhen(true)(req, res(), next);
+    expect(next).toHaveBeenCalled();
+    expect(req.walletSession.sub).toBe(client.publicKey());
+  });
+
+  test('passes through when the route does not require a session', () => {
+    const next = jest.fn();
+    make().requireWalletSessionWhen(false)({ headers: {} }, res(), next);
+    expect(next).toHaveBeenCalled();
+  });
+
+  test('passes through when SEP-10 is not configured, so payments keep working', () => {
+    const next = jest.fn();
+    make({ signingSecret: '', jwtSecret: '' }).requireWalletSessionWhen(true)({ headers: {} }, res(), next);
+    expect(next).toHaveBeenCalled();
+  });
+
+  test('still rejects a bad session', () => {
+    const r = res();
+    const next = jest.fn();
+    make().requireWalletSessionWhen(true)({ headers: { 'x-wallet-session': 'junk' } }, r, next);
+    expect(r.statusCode).toBe(401);
+    expect(next).not.toHaveBeenCalled();
+  });
+});
+
+describe('sessionMatches', () => {
+  test('is true when the session belongs to the account', () => {
+    expect(make().sessionMatches({ walletSession: { sub: client.publicKey() } }, client.publicKey())).toBe(true);
+  });
+
+  test('is false when the session belongs to another account', () => {
+    expect(make().sessionMatches({ walletSession: { sub: client.publicKey() } }, other.publicKey())).toBe(false);
+  });
+
+  test('is false when the account is missing', () => {
+    expect(make().sessionMatches({ walletSession: { sub: client.publicKey() } }, undefined)).toBe(false);
+  });
+
+  test('is true when no session was required', () => {
+    expect(make().sessionMatches({}, other.publicKey())).toBe(true);
+  });
+});

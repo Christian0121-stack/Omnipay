@@ -154,6 +154,18 @@ function createSep10({
     }
   }
 
+  function requireWalletSessionWhen(required) {
+    return (req, res, next) => {
+      if (!enabled || !required) return next();
+      return requireWalletSession(req, res, next);
+    };
+  }
+
+  function sessionMatches(req, account) {
+    if (!req.walletSession) return true;
+    return req.walletSession.sub === String(account || '');
+  }
+
   return {
     enabled,
     signingKey: serverKeypair ? serverKeypair.publicKey() : null,
@@ -162,6 +174,8 @@ function createSep10({
     redeemChallenge,
     verifySession,
     requireWalletSession,
+    requireWalletSessionWhen,
+    sessionMatches,
   };
 }
 

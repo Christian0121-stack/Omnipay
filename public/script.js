@@ -3379,6 +3379,50 @@ function relayErrorMessage(status, data) {
   return msg;
 }
 
+function walletSessionExpiry(token) {
+  try {
+    var body = String(token).split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    var claims = JSON.parse(atob(body));
+    return Number(claims.exp) * 1000;
+  } catch (e) {
+    return 0;
+  }
+}
+
+function unwrapFreighterSigned(signResult) {
+  if (typeof signResult === 'string') return signResult;
+  if (signResult && signResult.signedTxXdr) return signResult.signedTxXdr;
+  if (signResult && signResult.xdr) return signResult.xdr;
+  throw new Error('Freighter returned an unexpected signing result');
+}
+
+async function getWalletSession(publicKey, signChallenge) {
+  var cached = STATE._walletSession;
+  if (cached && cached.sub === publicKey && cached.exp - Date.now() > 60000) return cached.token;
+
+  var challengeResp = await fetch(API_BASE + '/auth?account=' + encodeURIComponent(publicKey));
+  if (challengeResp.status === 503) return null;
+  var challenge = await challengeResp.json().catch(function(){ return {}; });
+  if (!challengeResp.ok || !challenge.transaction) {
+    throw new Error('Could not start wallet verification (' + (challenge.error || challengeResp.status) + ')');
+  }
+
+  var signedChallenge = await signChallenge(challenge.transaction);
+
+  var tokenResp = await fetch(API_BASE + '/auth', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ transaction: signedChallenge })
+  });
+  var session = await tokenResp.json().catch(function(){ return {}; });
+  if (!tokenResp.ok || !session.token) {
+    throw new Error('Wallet verification failed (' + (session.error || tokenResp.status) + ')');
+  }
+
+  STATE._walletSession = { sub: publicKey, token: session.token, exp: walletSessionExpiry(session.token) };
+  return session.token;
+}
+
 async function postSignedSend(signedAuth, recipient, amtStr) {
   var resp = await fetch(API_BASE + '/api/send', {
     method: 'POST',
@@ -3478,6 +3522,22 @@ async function executeSendMoney(signedAuth) {
       txHash = sendData.txHash;
       sentViaSend = true;
     } else {
+      showLoading(true, useFreighter ? 'Verifying your wallet in Freighter…' : 'Verifying your wallet…');
+      var walletSession = await getWalletSession(sourcePublic, async function(challengeXdr) {
+        if (useFreighter) {
+          var challengeResult = await getFreighterAPI().signTransaction(challengeXdr, {
+            networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+            network: 'TESTNET',
+            address: sourcePublic
+          });
+          return unwrapFreighterSigned(challengeResult);
+        }
+        var challengeTx = StellarSdk.TransactionBuilder.fromXDR(challengeXdr, STELLAR_TESTNET_PASSPHRASE);
+        challengeTx.sign(StellarSdk.Keypair.fromSecret(secretKey));
+        return challengeTx.toXDR();
+      });
+      showLoading(true, useFreighter ? 'Waiting for Freighter approval…' : 'Submitting to Stellar testnet…');
+
       var accountResp = await fetch(STELLAR_HORIZON_TESTNET + '/accounts/' + encodeURIComponent(sourcePublic));
       if (accountResp.status === 404 && !useFreighter) {
         showLoading(true, 'Funding your Testnet wallet…');
@@ -3529,9 +3589,11 @@ async function executeSendMoney(signedAuth) {
         txXdr = tx.toEnvelope().toXDR('base64');
       }
 
+      var submitHeaders = { 'Content-Type': 'application/json' };
+      if (walletSession) submitHeaders['x-wallet-session'] = walletSession;
       var submitResp = await fetch(API_BASE + '/api/submit-payment', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: submitHeaders,
         body: JSON.stringify({
           senderId:    STATE.uid,
           recipientId: recipient,
@@ -3544,6 +3606,7 @@ async function executeSendMoney(signedAuth) {
         })
       });
       var submitData = await submitResp.json();
+      if (submitResp.status === 401) STATE._walletSession = null;
 
       if (!submitResp.ok || !submitData.ok) {
         throw new Error('Transaction failed: ' + (submitData.detail || submitData.error || 'Unknown relay error'));

@@ -2573,7 +2573,7 @@ function crossCheckSignedXdr({ tx, senderPublicKey, recipientPublicKey, amount }
   return { ok: true };
 }
 
-app.post('/api/submit-payment', paymentEndpointLimiter, async (req, res) => {
+app.post('/api/submit-payment', (req, res, next) => sep10SubmitGate(req, res, next), paymentEndpointLimiter, async (req, res) => {
   const { senderId, recipientId, amount, signedXdr } = req.body || {};
 
   if (!senderId || !recipientId || !signedXdr) {
@@ -2606,6 +2606,11 @@ app.post('/api/submit-payment', paymentEndpointLimiter, async (req, res) => {
     return res.status(404).json({ error: 'sender not found', relayId });
   }
   const senderRecord = senderDoc.data();
+
+  if (!sep10.sessionMatches(req, senderRecord.walletPublic)) {
+    await updateRelayStatus(relayId, RELAY_STATUS.VALIDATION_FAILED, { detail: 'wallet-session-mismatch' });
+    return res.status(403).json({ error: 'wallet session does not match the sender', relayId });
+  }
 
   const recipientRecord = await findRecipient(String(recipientId));
   if (!recipientRecord || !recipientRecord.walletPublic) {
@@ -2800,6 +2805,8 @@ const sep10 = createSep10({
   homeDomain: sep10HomeDomain,
   networkPassphrase: NETWORK_PASSPHRASE,
 });
+const sep10RequiredForSubmit = String(process.env.SEP10_REQUIRE_SUBMIT_PAYMENT || 'true').trim().toLowerCase() !== 'false';
+const sep10SubmitGate = sep10.requireWalletSessionWhen(sep10RequiredForSubmit);
 const sep10Limiter = rateLimit({
   windowMs: 60 * 1000,
   max: 30,

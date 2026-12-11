@@ -76,6 +76,24 @@
         "tx": "https://stellar.expert/explorer/testnet/tx/0625b28e558d1b7116cb53296e9eb45ba73cd08fb0c86fbcb1435a4bbb2b2213",
         "uploadTx": "https://stellar.expert/explorer/testnet/tx/8736624c038e554961cf2fd6b5a3f09ef5a9ece17ae34fafb9025177701b0a0e"
       }
+    },
+    {
+      "label": "v3-rotate-key",
+      "contractId": "CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM",
+      "wasmHash": "3e36711509886503ed670593e80a2d8943e1d69f0eab0c5b3b1d5c39a69ad6f4",
+      "deployTxHash": null,
+      "uploadTxHash": "46d29537c146dd4e2664a6bbae45a863c9c1eab2c498a14be063cdbe078cb54d",
+      "upgradeTxHash": "66bf798f2e0cc4d71c8982c73bedaa2aebb9962272c8ec804425d76d74adbe71",
+      "upgradedFrom": "709f63c11e06d52313d1ea187a92673203cd38609cdd1b54598c8ab44eb53f0c",
+      "deployer": "GDRKLBUOR6LBULFBS4YAMQ6EPWESVMTV7ETKZDD4WCHMTQ7HTZPSCC7G",
+      "wasmFile": "omnipay_settlement.wasm",
+      "gitCommit": "6170008",
+      "deployedAt": "2026-12-11T02:58:11.000Z",
+      "explorer": {
+        "contract": "https://stellar.expert/explorer/testnet/contract/CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM",
+        "tx": "https://stellar.expert/explorer/testnet/tx/66bf798f2e0cc4d71c8982c73bedaa2aebb9962272c8ec804425d76d74adbe71",
+        "uploadTx": "https://stellar.expert/explorer/testnet/tx/46d29537c146dd4e2664a6bbae45a863c9c1eab2c498a14be063cdbe078cb54d"
+      }
     }
   ]
 }

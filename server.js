@@ -3167,7 +3167,7 @@ app.get('/api/admin/users', requireAdminKey, adminUserActionLimiter, async (_req
 
 app.get('/api/admin/support-uploads', requireAdminKey, adminUserActionLimiter, async (_req, res) => {
   try {
-    const snap = await supportUploadsCol().orderBy('createdAt', 'desc').limit(100).get();
+    const snap = await supportUploadsCol().orderBy('createdAt', 'desc').get();
     const uploads = snap.docs.map((d) => {
       const u = d.data() || {};
       return {

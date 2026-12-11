@@ -17,7 +17,7 @@ Phone (no internet) --SMS--> Gateway phone (android-sms-gateway)
 | Contract | Status | Role | Stellar Expert |
 |---|---|---|---|
 | v1 `CCR4IAHHPOKX6SEM2ED5N5AKIO4QRBEJ7AA5UH4LZYBUTRAIH7XTD6TH` | **Deprecated, no longer in use** | Earlier two-step relay contract, kept for reference only | [View activity](https://stellar.expert/explorer/testnet/contract/CCR4IAHHPOKX6SEM2ED5N5AKIO4QRBEJ7AA5UH4LZYBUTRAIH7XTD6TH) |
-| v2 `CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM` | **Active** | Live relay and app, default settlement path since Sprint 2, Week 2 | [View activity](https://stellar.expert/explorer/testnet/contract/CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM) |
+| v3 `CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM` (in-place upgrade of v2, same contract ID) | **Active** | Live relay and app. Default settlement path since Sprint 2, Week 2. Key registry and signed settlement since Sprint 2, Week 3 | [View activity](https://stellar.expert/explorer/testnet/contract/CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM) |
 
 Network: Testnet. Test XLM only, no real money.
 
@@ -25,16 +25,18 @@ Network: Testnet. Test XLM only, no real money.
 
 | | |
 |---|---|
-| GitHub repository (Sprint 2, Week 2 branch) | https://github.com/Christian0121-stack/Omnipay/tree/sprint-2-week-2 |
+| GitHub repository (Sprint 2, Week 3 branch) | https://github.com/Christian0121-stack/Omnipay/tree/sprint-2-week-3 |
 | Render (web hosting / backend server) | https://omnipay-m6hl.onrender.com |
 | Render monitoring dashboard | https://omnipay-m6hl.onrender.com/admin |
 | GoDaddy (domain name) | https://omnipay.website/ |
 | Custom domain monitoring dashboard | https://omnipay.website/admin |
 | Health check | https://omnipay.website/health |
-| Soroban contract v2 (Testnet, active) | [`CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM`](https://stellar.expert/explorer/testnet/contract/CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM) |
+| Soroban contract v3 (in-place upgrade of v2, Testnet, active) | [`CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM`](https://stellar.expert/explorer/testnet/contract/CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM) |
 | Soroban contract v1 (Testnet, deprecated, no longer in use) | [`CCR4IAHHPOKX6SEM2ED5N5AKIO4QRBEJ7AA5UH4LZYBUTRAIH7XTD6TH`](https://stellar.expert/explorer/testnet/contract/CCR4IAHHPOKX6SEM2ED5N5AKIO4QRBEJ7AA5UH4LZYBUTRAIH7XTD6TH) |
 | Week 1 evidence | [`docs/week1-evidence.md`](docs/week1-evidence.md) |
 | Week 2 evidence | [`docs/week2-evidence.md`](docs/week2-evidence.md) |
+| Week 3 evidence | [`docs/week3-evidence.md`](docs/week3-evidence.md) |
+| Week 3 milestone report | [`docs/week3-milestone-report.md`](docs/week3-milestone-report.md) |
 | Stellar TOML (SEP-1) | https://omnipay.website/.well-known/stellar.toml |
 | TypeScript bindings for contract v2 | [`bindings/omnipay-settlement`](bindings/omnipay-settlement) |
 | SMS gateway number (send test SMS here) | `09612490625` (+63 961 249 0625) |
@@ -96,6 +98,15 @@ See [Status](#status) for what is done and what is still open.
 - **`stellar.toml`:** served at `/.well-known/stellar.toml` with CORS enabled.
 - **Tests:** 30 contract tests and 54 tests for the settlement module.
 - **Evidence:** v2 settlements through the web app and by SMS, a fee-bumped settlement and a rejected duplicate, listed in [`docs/week2-evidence.md`](docs/week2-evidence.md).
+
+## What Sprint 2, Week 3 adds
+
+- **Settlement contract v3:** the v2 contract was upgraded in place (same contract ID) with `migrate`. It now keeps a public key for each account (`register_key`, `rotate_key`, `revoke_key`) and `settle_signed` verifies on-chain, with `ed25519_verify`, that the registered key signed the exact payment. The nonce of each signature is stored so a signature works only once.
+- **Signed payments:** `POST /api/wallet/register-key` registers the user's wallet key in the contract, and `POST /api/send-signed` sends a payment the user signed. An account with a registered key can no longer use plain `settle`, so the relay cannot settle a payment the owner did not sign.
+- **`Signature.js` v2:** builds the same binary payload as the contract. A test compares it with the contract's own `payload()` output.
+- **SEP-10 wallet sessions:** `GET /auth` and `POST /auth` issue a short-lived session token after the wallet signs a challenge. The signed payment routes and `POST /api/submit-payment` check the token (see [Wallet sessions (SEP-10)](#wallet-sessions-sep-10)).
+- **Tests:** 84 contract tests and 287 passing JavaScript tests.
+- **Evidence:** the upgrade transactions, key registration, rotation, signed settlements and the rejected cases are listed in [`docs/week3-evidence.md`](docs/week3-evidence.md). The milestone report is [`docs/week3-milestone-report.md`](docs/week3-milestone-report.md).
 
 ## What Week 3 added (Sprint 1)
 
@@ -163,6 +174,10 @@ Set each variable once in `.env` (or in the Render dashboard). The server exits 
 | `SOROBAN_SEND_RETRY_DELAY_MS` | no | Base delay between submit retries. Default `1500`. |
 | `REQUIRE_SIGNED_SMS` | no | `true` or `false`. When `true`, unsigned `SEND` SMS commands are rejected (see [Authentication](#authentication)). Default `true`. |
 | `SIGNATURE_MAX_SKEW_MS` | no | Allowed timestamp difference for signed requests. Default `300000` (5 minutes). |
+| `SEP10_SIGNING_SECRET` | for SEP-10 | Secret key of the server's SEP-10 signing account (starts with `S`). Its public key is published as `SIGNING_KEY` in `stellar.toml`. If it is empty or not a valid secret key, SEP-10 is turned off and the server logs a warning. |
+| `SEP10_JWT_SECRET` | for SEP-10 | Random secret (for example 32 random bytes in hex) that signs the session tokens. |
+| `SEP10_HOME_DOMAIN` | for SEP-10 | Domain used in the challenge and as the token issuer. Defaults to the host of the app URL, `omnipay.website`. |
+| `SEP10_REQUIRE_SUBMIT_PAYMENT` | no | `true` (default) or `false`. When `true` and SEP-10 is configured, `POST /api/submit-payment` needs a wallet session. Set `false` to turn that check off. |
 | `RELAY_RECORD_TTL_DAYS` | no | Days before `relay_requests` and `omnipay_used_nonces` records get an `expiresAt` date. Default `7`. |
 | `SMS_DEDUP_WINDOW_MS` | no | Window in which an identical SMS from the same sender is treated as a duplicate gateway delivery. Default `3000`. |
 | `SMS_ASSET_LABEL` | no | Asset label used in SMS replies. Default `XLM`. |
@@ -240,6 +255,27 @@ A signed SMS line can exceed 160 characters (the signature alone is 88), so it i
 - **Admin endpoints** require the `x-admin-key` header (`ADMIN_API_KEY`), compared in constant time.
 - **User endpoints** (`/api/my-transactions*`, `/api/search-recipients`, `/api/contacts`, and others) require a Firebase ID token in the `Authorization: Bearer` header.
 
+### Wallet sessions (SEP-10)
+
+Three things identify a request, and each answers a different question.
+
+| Layer | Question it answers | Used by |
+|---|---|---|
+| Firebase login (ID token) | Which OmniPay user is this? | `/api/wallet/register-key`, `/api/send-signed`, and the other user endpoints |
+| SEP-10 session token | Does the caller control the wallet key of that user right now? | `/api/wallet/register-key`, `/api/send-signed`, `/api/submit-payment` |
+| Signature and PIN | Did the owner approve this exact payment? | SMS `SEND` and `/api/send` need the signature and the PIN. `/api/send-signed` needs the signature only. |
+
+How a wallet session is created:
+
+1. The app calls `GET /auth?account=<wallet address>` and receives a challenge, a Stellar transaction with sequence number 0 that is never submitted.
+2. The wallet signs the challenge with its key. The local key signs it in the browser, and Freighter signs it for a Freighter wallet.
+3. The app sends the signed challenge to `POST /auth`. The server checks its own signature, the time bounds and the account signature, and accepts each challenge once. It returns a token that lasts one hour.
+4. The app sends the token in the `x-wallet-session` header. The server accepts it only when its account equals the `walletPublic` stored for the signed-in user (or for the sender on `/api/submit-payment`).
+
+The PIN is not replaced. SMS and `/api/send` still check the PIN and the signature as before, with no session. The session adds a check on the wallet routes, and the Firebase login still decides who the user is. `/api/send-signed` does not ask for the PIN, because the signature is checked again by the contract; a PIN on that route would be a later addition.
+
+If SEP-10 is not configured, `/auth` and the signed routes answer `503`, and `/api/submit-payment` keeps working without a session.
+
 ## API reference (summary)
 
 Full request and response details, error codes and examples are in [API_DOCUMENTATION.md](API_DOCUMENTATION.md).
@@ -252,7 +288,11 @@ Full request and response details, error codes and examples are in [API_DOCUMENT
 | `GET` | `/admin` | Public page | Monitoring dashboard. Its data calls need the admin key. |
 | `POST` | `/webhook/sms-received` | Gateway HMAC | Inbound SMS from the Android gateway. |
 | `POST` | `/api/send` | Signature + PIN | Signed API payment. Returns `txHash` and `sorobanTxHash` (the same hash in v2 mode). The web app's send flow uses this endpoint. |
-| `POST` | `/api/submit-payment` | Signed XDR | Relays a payment the client already signed as a Stellar transaction (used by the Freighter path of the web app). |
+| `POST` | `/api/submit-payment` | Signed XDR + wallet session | Relays a payment the client already signed as a Stellar transaction (used by the Freighter path of the web app). Needs a SEP-10 session while SEP-10 is configured. |
+| `GET` | `/auth` | Public | SEP-10 challenge for `?account=<wallet address>`. |
+| `POST` | `/auth` | Signed challenge | Returns a one-hour wallet session token for a challenge signed by the account. |
+| `POST` | `/api/wallet/register-key` | Firebase token + wallet session | Registers the user's wallet key in contract v3. |
+| `POST` | `/api/send-signed` | Firebase token + wallet session + signature | Sends a payment with `settle_signed`. The contract verifies the signature. |
 | `POST` | `/dev/simulate-sms` | Localhost only | Simulates an inbound SMS without a gateway. |
 | `GET` | `/api/relay-transactions` | `x-admin-key` | Latest relay records (`?status=`, `?limit=` up to 200). |
 | `GET` | `/api/relay-transactions/stream` | `x-admin-key` | Live relay records (server-sent events from a Firestore listener, max 5 streams). |
@@ -372,6 +412,50 @@ cd scripts
 ```
 
 Use `&&` between the build and the deploy so a failed build never reaches the deploy step.
+
+## Settlement contract v3 (Sprint 2, Week 3)
+
+| | |
+|---|---|
+| Status | **Active.** The v2 contract was upgraded in place, so the contract ID is unchanged. |
+| Network | Stellar Testnet |
+| Contract ID | `CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM` |
+| Wasm hash | `3e36711509886503ed670593e80a2d8943e1d69f0eab0c5b3b1d5c39a69ad6f4` |
+| Version | `version()` returns 3, `storage_version()` returns 3 |
+| Source | [`contract/src/lib.rs`](contract/src/lib.rs) |
+| Tests | [`contract/src/`](contract/src) (84 tests) |
+| Evidence | [`docs/week3-evidence.md`](docs/week3-evidence.md) |
+
+Functions added in v3. The v2 functions are unchanged.
+
+| Function | Who can call | Purpose |
+|---|---|---|
+| `register_key(account, public_key)` | The account | Stores the ed25519 key whose signatures `settle_signed` accepts for the account. |
+| `rotate_key(account, new_public_key)` | The account | Replaces the stored key. Needs an existing key, and the new key must differ. Emits `key_rot`. |
+| `revoke_key(account)` | The account | Removes the key. The account goes back to plain `settle`. |
+| `settle_signed(request_id, from, to, token, amount, nonce, expires_at, signature)` | The payer (authorizes) | Verifies the signature with `ed25519_verify`, stores the nonce, then settles like `settle`. |
+| `settle(...)` | The payer | Now fails with `SignatureRequired` for an account that has a registered key. |
+| `get_key(account)` / `is_nonce_used(from, nonce)` / `payload(...)` | Anyone | Reads the key, a nonce flag, or the exact bytes that `settle_signed` verifies. |
+| `migrate(caller)` | Admin | Run once after the upgrade. Sets `storage_version` to 3 and keeps all v2 data. |
+| `storage_version()` | Anyone | Layout version of the stored data. |
+
+New error codes (1 to 8 are unchanged):
+
+| Error | Code | Meaning |
+|---|---|---|
+| `KeyNotRegistered` | 9 | The account has no registered key. |
+| `SignatureRequired` | 10 | The account has a registered key, so plain `settle` is refused. |
+| `SignatureExpired` | 11 | `expires_at` is in the past. |
+| `ExpiryTooFar` | 12 | `expires_at` is more than 86,400 seconds ahead. |
+| `NonceUsed` | 13 | The nonce was already used for this account. |
+| `AlreadyMigrated` | 14 | `migrate` was already run. |
+| `KeyUnchanged` | 15 | `rotate_key` was given the key that is already stored. |
+
+A signature that does not match the payload aborts the transaction with a crypto error (`Error(Crypto, ...)`), which the relay reports as `invalid-signature`.
+
+The signed bytes are `OMNIPAY-v2`, the network ID, the contract, the Request ID, `from`, `to`, the token, the amount, the nonce and `expires_at`, in that order. `Signature.js` builds the same bytes, and a test compares them with the output of `payload()`.
+
+Extra events: `key_set`, `key_rot` (old and new key), `key_gone` and `migrated`.
 
 ## Soroban settlement contract (v1, deprecated)
 
@@ -496,10 +580,12 @@ npm test                            # offline Jest suites: relay, settlement and
 npm run test:live                   # 5 live relay tests (needs a running server, see below)
 node server.js --replay-check       # replay harness, writes replay-evidence.json
 node server.js --proof-check        # signed settlement proof with Explorer links, writes proof-evidence.json
-cd contract && cargo test           # Soroban contract v2 tests (30)
+cd contract && cargo test           # Soroban contract tests (84, including the v3 tests)
 ```
 
 - **`Signature.test.js` (offline):** payload format (field order, `OMNIPAY-v1` prefix, 7-decimal amount, determinism), valid signatures, tampering of amount, recipient, sender, nonce and request ID, wrong key and flipped signature byte, timestamp window (inside, at the edge, expired, future, non-numeric), and malformed input (missing fields, `|` in a field, non-numeric amount, invalid public key, wrong-length or non-base64 signature).
+- **`Sep10.test.js` (offline, 43 tests):** challenge shape, the signed challenge flow, replay, wrong signer, expiry, session token checks, the session gate and the session-to-account match.
+- **`SignedPayments.test.js` and `Settlement.signed.test.js` (offline):** `register-key` and `send-signed` with the wallet session, the signature checks, and the `register_key`, `rotate_key`, `revoke_key` and `settle_signed` calls with their error codes.
 - **`Settlement.test.js` (offline, 54 tests):** the single `settle` call (argument order and signing), contract error mapping, submit retries, failure and timeout handling, fee-bump wrapping with the sponsor as fee source, the fallback when the sponsored submission is rejected, the settlement preview (estimated fee, Soroban resources, contract rejections), the optional fee cap and the estimated fee returned with each settlement.
 - **Live SMS relay tests (5 tests):** enabled with `RUN_LIVE_SMS_TESTS=true` and run against a running server through `/dev/simulate-sms`, so the server must be local. They use a wrong PIN with valid signatures so no funds move. Required variables: `TEST_SENDER_PHONE`, `TEST_SENDER_ID`, `TEST_SENDER_SECRET`, `TEST_RECIPIENT`, `ADMIN_API_KEY` (optional: `TEST_SERVER_URL`, `TEST_WRONG_PIN`). Cases: unsigned `SEND`, tampered signature, expired timestamp, replayed request ID, reused nonce.
 - **`--replay-check`:** one original request, three replays and a nonce reuse through the claim logic, with seven checks (original accepted, replays rejected, nonce reuse rejected, single settlement, single transaction hash, balance unchanged, replay attempts recorded). Expect `RESULT: PASS`.
@@ -556,7 +642,9 @@ Firestore holds application state only. The Stellar Testnet is the authoritative
 ├── server.js              # SMS Relay + backend logic + Soroban/Stellar settlement
 ├── Signature.js           # Signed payload format and Ed25519 verification
 ├── Relay.js               # Request ID and nonce claim (replay protection)
-├── Settlement.js          # Contract v2 single-transaction settlement, fee-bump and preview
+├── Settlement.js          # Contract single-transaction settlement, signed settlement, key calls, fee-bump and preview
+├── SignedPayments.js      # /api/wallet/register-key and /api/send-signed handlers
+├── Sep10.js               # SEP-10 challenge, wallet session token and session checks
 ├── Settlement.test.js     # Settlement module unit tests
 ├── Signature.test.js      # Signature unit tests and live SMS relay tests
 ├── babel.config.js        # Babel preset for Jest
@@ -575,6 +663,8 @@ Firestore holds application state only. The Stellar Testnet is the authoritative
 ├── docs/
 │   ├── week1-evidence.md  # Sprint 2, Week 1 evidence
 │   ├── week2-evidence.md  # Sprint 2, Week 2 evidence
+│   ├── week3-evidence.md  # Sprint 2, Week 3 evidence
+│   ├── week3-milestone-report.md  # Sprint 2, Week 3 milestone report
 │   ├── SETTLEMENT_ORDER_REVIEW.md
 │   └── images/            # User guide pages used in this README
 │       ├── 01-register.png
@@ -596,6 +686,18 @@ Firestore holds application state only. The Stellar Testnet is the authoritative
 ```
 
 ## Status
+
+**Sprint 2, Week 3** - Contract v3 with a key registry and signed settlement, in-place upgrade, SEP-10 wallet sessions.
+
+- [x] Contract upgraded in place from v2 to v3 (same contract ID), with `migrate` and the v2 records intact
+- [x] On-chain key registry: `register_key`, `rotate_key`, `revoke_key`
+- [x] `settle_signed` with `ed25519_verify` and nonce storage, and the rejected cases on-chain
+- [x] `Signature.js` v2 payload builder that matches the contract's payload
+- [x] `POST /api/wallet/register-key` and `POST /api/send-signed`
+- [x] SEP-10 challenge and response with a wallet session, live on `omnipay.website`
+- [x] Wallet session required on `POST /api/submit-payment` while SEP-10 is configured
+- [x] 84 contract tests and 287 JavaScript tests passing
+- [x] Evidence recorded in `docs/week3-evidence.md`
 
 **Sprint 2, Week 2** - Relay cutover to the single-transaction path, fee-bump sponsorship, TypeScript bindings and stellar.toml.
 
@@ -665,7 +767,9 @@ The phone number and email only confirm who owns the account. They do not replac
 - **Server memory:** PIN lockout counters and the SMS rate limit are held in memory and reset when the Render service restarts. Request ID and nonce records stay in Firestore.
 - **Signing key:** the wallet signing key is held by the web client. A native Android SMS bridge is not part of this submission. The client hands the signed message to the phone's SMS app.
 - **PIN in SMS:** the 4 to 6 digit PIN is still sent with the signature in the SMS body (MVP-stage choice).
-- **`/api/submit-payment`:** `senderId` is not tied to a login session. The signed XDR is bound to the sender's registered wallet, the recipient and the amount, but session binding should be added before any Mainnet use.
+- **`/api/submit-payment`:** with SEP-10 configured, the wallet session must match the sender's registered wallet. The route has no Firebase login check yet. The signed XDR is bound to the sender's registered wallet, the recipient and the amount.
+- **SEP-10 replay memory:** used challenges are kept in memory, so replay protection covers one server instance and resets when the service restarts.
+- **Signed payments are opt-in:** an account that has not registered a key still uses plain `settle`. `/api/send-signed` does not ask for the PIN, because the on-chain signature is the authorization on that route.
 - **Admin key:** `ADMIN_API_KEY` is a single shared secret with no per-admin scoping. The reviewer key is rotated after the review.
 - **Dashboard window:** the dashboard shows the latest 200 relay records. Use the replay audit to look up older Request IDs.
 - **Gateway dependency:** live SMS testing depends on the gateway phone being powered and online.

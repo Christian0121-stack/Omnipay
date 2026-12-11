@@ -35,7 +35,7 @@
 6. [User endpoints (Firebase ID token)](#6-user-endpoints-firebase-id-token)
 7. [Relay record lifecycle](#7-relay-record-lifecycle)
 8. [SMS command reference](#8-sms-command-reference)
-9. [Soroban settlement](#9-soroban-settlement) (v1 relay path and [v2 contract](#91-settlement-contract-v2-sprint-2))
+9. [Soroban settlement](#9-soroban-settlement) (v1 relay path, [v2 contract](#91-settlement-contract-v2-sprint-2) and [v3 contract](#92-settlement-contract-v3-sprint-2-week-3))
 10. [Rate limits and security headers](#10-rate-limits-and-security-headers)
 11. [Firestore data model](#11-firestore-data-model)
 12. [End-to-end test cases](#12-end-to-end-test-cases)
@@ -62,7 +62,8 @@ The relay is a single Express.js service that also serves the web app, the PWA f
 |---|---|---|---|
 | **SMS** | `POST /webhook/sms-received` (from the gateway) | Gateway HMAC, Ed25519 signature, timestamp, nonce, Request ID, PIN, balance | `sms` |
 | **Signed API** | `POST /api/send` | Same checks as SMS | `api` |
-| **Web wallet (Freighter path)** | `POST /api/submit-payment` | The browser signs the Stellar transaction itself; the server cross-checks the signed XDR against the sender's registered wallet, the recipient and the amount | `web` |
+| **Web wallet (Freighter path)** | `POST /api/submit-payment` | A SEP-10 wallet session while SEP-10 is configured; the browser signs the Stellar transaction itself; the server cross-checks the signed XDR against the sender's registered wallet, the recipient and the amount | `web` |
+| **Signed wallet payment** | `POST /api/send-signed` | Firebase ID token, SEP-10 wallet session, Ed25519 signature checked by the relay and again by contract v3 | `api` |
 
 The web app's normal send flow (digital signature plus PIN) calls `POST /api/send`, so it shares the Signed API channel and records the Soroban contract entry like an SMS payment. `POST /api/submit-payment` is used for payments the browser has already signed as a Stellar transaction (Freighter).
 
@@ -106,7 +107,9 @@ In v1 mode each settled payment therefore leaves two public Testnet transactions
 | **Webhook HMAC** (`X-Signature` / `X-Timestamp`) | Verifies the inbound webhook came from the SMS gateway | `POST /webhook/sms-received` |
 | **Settlement signer** (`SETTLEMENT_SIGNER_SECRET`) | Signs the Soroban contract call and the XLM payment. Must be an enabled signer on the sender's Stellar account | Every SMS and `/api/send` settlement |
 | **Admin API key** (`X-Admin-Key` header) | Gates the monitoring and audit endpoints | §5 endpoints. If `ADMIN_API_KEY` is not set they answer `503`. Compared in constant time. |
-| **Firebase ID token** (`Authorization: Bearer <token>`) | Identifies the signed-in web user | §6 endpoints |
+| **Firebase ID token** (`Authorization: Bearer <token>`) | Identifies the signed-in web user | §6 endpoints, `POST /api/wallet/register-key`, `POST /api/send-signed` |
+| **SEP-10 wallet session** (`x-wallet-session` header) | Proves the caller controls the wallet key of that user right now. One-hour HS256 token whose `sub` is the wallet address | `POST /api/wallet/register-key`, `POST /api/send-signed`, `POST /api/submit-payment` (while SEP-10 is configured) |
+| **On-chain key and signature** (contract v3) | The contract verifies that the registered key signed the exact payment | `POST /api/send-signed` |
 
 **Canonical signed string** (must match byte-for-byte between client and server):
 
@@ -115,6 +118,8 @@ OMNIPAY-v1|senderId|recipientId|amount(7dp)|timestamp(ms)|nonce|requestId
 ```
 
 Signed with the sender's Stellar secret key and verified with the registered `walletPublic`. No field may contain `|`. The signature is base64 and exactly 64 bytes when decoded. A valid signature is not authorization to spend, so the PIN is still required (two-factor by design).
+
+**How the layers work together:** the Firebase token says which OmniPay user is calling. The SEP-10 session says that the caller controls that user's wallet key, and the server accepts it only when its account equals the `walletPublic` stored for the user (for `/api/submit-payment`, the sender's `walletPublic`). The PIN and the signature approve a payment. SMS `SEND` and `POST /api/send` need the signature and the PIN and no session. `POST /api/send-signed` needs the Firebase token, the session and the v2 signature, and does not ask for the PIN, because the contract checks the signature again. If SEP-10 is not configured, `/auth` and the session routes answer `503`, and `/api/submit-payment` works without a session.
 
 **Timestamp window:** within ±5 minutes of server time (`SIGNATURE_MAX_SKEW_MS`, default `300000`).
 
@@ -139,7 +144,11 @@ Signed with the sender's Stellar secret key and verified with the registered `wa
 | GET | `/admin` | Public page | Monitoring dashboard (data needs the admin key) |
 | POST | `/webhook/sms-received` | Gateway HMAC | Inbound SMS from the Android gateway |
 | POST | `/api/send` | Signature + PIN | Signed API payment |
-| POST | `/api/submit-payment` | Signed XDR | Web wallet payment |
+| POST | `/api/submit-payment` | Signed XDR + wallet session | Web wallet payment (needs a SEP-10 session while SEP-10 is configured) |
+| GET | `/auth` | Public | SEP-10 challenge |
+| POST | `/auth` | Signed challenge | SEP-10 wallet session token |
+| POST | `/api/wallet/register-key` | Firebase token + wallet session | Register the wallet key in contract v3 |
+| POST | `/api/send-signed` | Firebase token + wallet session + signature | Signed payment settled with `settle_signed` |
 | POST | `/dev/simulate-sms` | Localhost only | Simulate an inbound SMS |
 | GET | `/api/relay-transactions` | `X-Admin-Key` | Latest relay records |
 | GET | `/api/relay-transactions/stream` | `X-Admin-Key` | Live relay records (server-sent events) |
@@ -373,6 +382,8 @@ Every error response includes the `relayId` of the record created for the reques
 
 Used by the web wallet (`script.js`) for payments the browser has already signed as a Stellar transaction, for example with Freighter. The transaction is already signed when it reaches the relay. The app's standard send flow uses `POST /api/send` (§4.5).
 
+**Wallet session:** while SEP-10 is configured, the request must carry the header `x-wallet-session: <token>` from §4.10, and the token's account must equal the sender's registered `walletPublic`. The web app signs in with SEP-10 before it submits. `SEP10_REQUIRE_SUBMIT_PAYMENT=false` turns the check off, and it is also off when SEP-10 is not configured.
+
 **Request body:**
 ```json
 {
@@ -407,6 +418,9 @@ The relay record moves `received → validated → submitted → confirmed → s
 
 | Status | Body | Cause |
 |---|---|---|
+| `401` | `{ "error": "wallet-session-required" }` | No `x-wallet-session` header |
+| `401` | `{ "error": "invalid-session" }` or `{ "error": "session-expired" }` | The token is not valid or has expired |
+| `403` | `{ "error": "wallet session does not match the sender", "relayId": "..." }` | The session account is not the sender's wallet |
 | `400` | `{ "error": "missing required fields" }` | A required field is absent |
 | `400` | `{ "error": "invalid amount", "reason": "..." }` | Amount invalid |
 | `400` | `{ "error": "malformed transaction", "relayId": "..." }` | `signedXdr` cannot be parsed |
@@ -415,7 +429,7 @@ The relay record moves `received → validated → submitted → confirmed → s
 | `400` | `{ "error": "signed transaction does not match request", "reason": "...", "relayId": "..." }` | Cross-check failed. `reason`: `unexpected-operation-count`, `not-a-payment-operation`, `unexpected-asset`, `sender-mismatch`, `recipient-mismatch`, `amount-mismatch` |
 | `502` | `{ "error": "payment submission failed", "detail": "...", "relayId": "..." }` | Horizon rejected the transaction |
 
-Rate limited to 20 requests per minute. `senderId` is not tied to a login session on this endpoint; the signed XDR must still be sourced from that user's registered wallet and cannot be redirected to another recipient or amount.
+Rate limited to 20 requests per minute. This endpoint has no Firebase login check. The wallet session ties the request to the sender's wallet, and the signed XDR must still be sourced from that wallet and cannot be redirected to another recipient or amount.
 
 ---
 
@@ -491,7 +505,133 @@ ORG_URL="https://omnipay.website"
 ORG_DESCRIPTION="OmniPay lets people send payments on the Stellar network by SMS when they are offline. Currently running on Stellar Testnet."
 ```
 
-When `FEE_BUMP_SECRET` is set, the file also lists the sponsor account under `ACCOUNTS`.
+When `FEE_BUMP_SECRET` is set, the file also lists the sponsor account under `ACCOUNTS`. When SEP-10 is configured, it also lists `WEB_AUTH_ENDPOINT` (`https://<home domain>/auth`) and `SIGNING_KEY` (the server's SEP-10 public key).
+
+---
+
+### 4.10 `GET /auth` and `POST /auth` (SEP-10)
+
+Public. SEP-10 web authentication. The wallet proves that it controls an account, and the server returns a one-hour session token. Both calls answer with `Access-Control-Allow-Origin: *` and `Cache-Control: no-store`, and are limited to 30 requests per minute.
+
+**`GET /auth?account=<G... address>`**
+
+```json
+{
+  "transaction": "AAAAAgAAAA...",
+  "network_passphrase": "Test SDF Network ; September 2015"
+}
+```
+
+`transaction` is a Stellar transaction with sequence number 0 that is never submitted. It is signed by the server's SEP-10 key and holds one `manageData` operation, `<home domain> auth`, with the account as the operation source. It is valid for 5 minutes.
+
+**`POST /auth`** with `{ "transaction": "<challenge signed by the account>" }` (JSON or form encoded):
+
+```json
+{ "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." }
+```
+
+The token is an HS256 JWT with the claims `iss` (`https://<home domain>/auth`), `sub` (the account), `iat`, `exp` (one hour later), `jti` and `home_domain`. The client sends it in the `x-wallet-session` header (a `Bearer ` prefix is accepted).
+
+| Status | `error` | Cause |
+|---|---|---|
+| `400` | `invalid-account` | `account` is not a Stellar account address (GET) |
+| `400` | `invalid-challenge` | The transaction is missing or is not a valid challenge from this server (POST) |
+| `400` | `challenge-expired` | The challenge is older than its time bounds (POST) |
+| `400` | `invalid-signature` | The account did not sign the challenge, or another key signed it (POST) |
+| `400` | `challenge-already-used` | The challenge was already redeemed (POST) |
+| `503` | `sep10-disabled` | SEP-10 is not configured on the server |
+
+Used challenges are remembered in memory, so replay protection covers one server instance. Session errors on the routes that use the token: `401` `wallet-session-required`, `401` `invalid-session`, `401` `session-expired`.
+
+---
+
+### 4.11 `POST /api/wallet/register-key`
+
+Registers the user's wallet key in contract v3 so that `settle_signed` can check that account's signatures. Needs `Authorization: Bearer <Firebase ID token>` and `x-wallet-session`. The body is empty. The key registered is the user's `walletPublic`, and the settlement signer must be an enabled signer on that account.
+
+**Response `200`:**
+```json
+{
+  "ok": true,
+  "alreadyRegistered": false,
+  "publicKey": "GBKJ77...",
+  "txHash": "a1b2c3...",
+  "contractId": "CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM"
+}
+```
+When the key is already registered, the response is `{ "ok": true, "alreadyRegistered": true, "publicKey": "GBKJ77..." }` and no transaction is sent.
+
+**Errors**
+
+| Status | `error` | Cause |
+|---|---|---|
+| `401` | `authentication required` / `invalid or expired session` | Missing or invalid Firebase token |
+| `401` | `wallet-session-required` / `invalid-session` / `session-expired` | Missing or invalid wallet session |
+| `401` | `unauthorized sender` | No user record for the token |
+| `401` | `wallet-session-mismatch` | The session account is not the user's wallet |
+| `400` | `wallet-not-setup` | The user has no wallet yet |
+| `409` | `different-key-registered` | The account already has another key. Use `rotate_key` on the contract to change it |
+| `422` | `signer-not-enabled` | The settlement signer is not an enabled signer on the account |
+| `422` | a contract or submission code | The contract call failed |
+| `503` | `settlement-unavailable` / `sep10-disabled` | Settlement or SEP-10 is not configured |
+| `500` | `internal error` | Unhandled exception |
+
+---
+
+### 4.12 `POST /api/send-signed`
+
+Sends a payment that the user signed. The relay checks the signature, then calls `settle_signed`, where contract v3 checks it again against the registered key and stores the nonce. Needs `Authorization: Bearer <Firebase ID token>` and `x-wallet-session`. The sender is the signed-in user, so the body has no `senderId`, and it has no PIN.
+
+**Request body:**
+```json
+{
+  "recipientId": "juan_delacruz",
+  "amount": "50.0000000",
+  "requestId": "0123456789abcdef0123456789abcdef",
+  "nonce": 1,
+  "expiresAt": 1790000300,
+  "signature": "base64-ed25519-signature"
+}
+```
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `recipientId` | string | Yes | Recipient's UID, username or phone number |
+| `amount` | number or string | Yes | Positive, at most 7 decimal places |
+| `requestId` | string | Yes | Single-use globally; 16–128 chars of `A-Z a-z 0-9 _ -` |
+| `nonce` | number or string | Yes | Unsigned 64-bit, single-use per account on-chain |
+| `expiresAt` | number (seconds) | Yes | Unix time, in the future and at most 86,400 seconds ahead |
+| `signature` | string (base64) | Yes | 64-byte Ed25519 signature over the v2 payload, made with the key registered for the account |
+
+**Signed payload (v2):** the bytes `OMNIPAY-v2`, the SHA-256 of the network passphrase, then the XDR (ScVal) encodings of the contract address, the Request ID, `from`, `to` and the token, then the amount in stroops (i128, big-endian), the nonce (u64, big-endian) and `expiresAt` (u64, big-endian). `Signature.js` (`buildSignedPayloadV2`) builds it, and the contract's `payload()` returns the same bytes. The signature must be sent as base64 of the raw 64 bytes.
+
+**Response `200`:**
+```json
+{
+  "ok": true,
+  "txHash": "faebe2d3...",
+  "sorobanTxHash": "faebe2d3...",
+  "newSenderBalance": 4765.2886,
+  "relayId": "relayDocId123"
+}
+```
+
+**Errors**
+
+| Status | `error` | Cause |
+|---|---|---|
+| `400` | `missing required signed-payload fields` | A required field is absent |
+| `400` | `invalid-requestid` / `invalid amount` | Format not allowed |
+| `401` | `invalid signature` (+ `reason`) | Checked by the relay before submitting. Reasons: `missing-signature-or-key`, `missing-field`, `invalid-expiry`, `expired`, `expiry-too-far`, `invalid-public-key`, `malformed-signature`, `signature-mismatch`, `invalid-amount`, `invalid-nonce` |
+| `401` | `wallet-session-required` / `invalid-session` / `session-expired` / `wallet-session-mismatch` | Wallet session problems |
+| `404` | `recipient-not-found` | The recipient does not resolve to a user with a wallet |
+| `409` | `key-not-registered` | The user's key is not registered in the contract yet. Call `POST /api/wallet/register-key` first |
+| `422` | `self-send`, `insufficient-balance`, `signer-not-enabled` and others (+ `detail`) | Business-rule or settlement failure |
+| `422` | `signature-expired`, `expiry-too-far`, `nonce-used`, `invalid-signature`, `key-not-registered`, `signature-required`, `already-settled`, `contract-paused`, `over-cap` | The contract rejected the call. A signature that does not match the payload gives `invalid-signature` |
+| `503` | `settlement-unavailable` / `sep10-disabled` | Settlement or SEP-10 is not configured |
+| `500` | `internal error` | Unhandled exception |
+
+Every error that creates a relay record includes its `relayId`. Rate limited to 20 requests per minute.
 
 ---
 
@@ -883,12 +1023,50 @@ Transaction links are in [docs/week2-evidence.md](docs/week2-evidence.md).
 
 ---
 
+### 9.2 Settlement contract v3 (Sprint 2, Week 3)
+
+The v2 contract was upgraded in place with `upgrade` and `migrate`, so the contract ID is unchanged.
+
+| Item | Value |
+|---|---|
+| Contract (Testnet) | `CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM` |
+| Wasm hash | `3e36711509886503ed670593e80a2d8943e1d69f0eab0c5b3b1d5c39a69ad6f4` |
+| `version()` / `storage_version()` | 3 / 3 |
+| Source and tests | `contract/src/lib.rs`, `contract/src/` (84 tests) |
+| Evidence | `docs/week3-evidence.md` |
+
+| Function | Who can call | Purpose |
+|---|---|---|
+| `register_key(account, public_key)` | The account | Stores the ed25519 key whose signatures `settle_signed` accepts for the account |
+| `rotate_key(account, new_public_key)` | The account | Replaces the stored key. Fails with `KeyNotRegistered` when there is none and with `KeyUnchanged` when the key is the same. Emits `key_rot` |
+| `revoke_key(account)` | The account | Removes the key |
+| `settle_signed(request_id, from, to, token, amount, nonce, expires_at, signature)` | The payer (authorizes) | Verifies the signature with `ed25519_verify`, stores the nonce, then settles like `settle` |
+| `settle(...)` | The payer | Fails with `SignatureRequired` when the payer has a registered key |
+| `get_key(account)`, `is_nonce_used(from, nonce)`, `payload(...)` | Anyone | Read the key, a nonce flag, or the exact bytes that `settle_signed` verifies |
+| `migrate(caller)` | Admin | Run once after the upgrade. Sets `storage_version` to 3 and keeps all v2 data |
+| `storage_version()` | Anyone | Layout version of the stored data |
+
+| Error | Code | Meaning |
+|---|---|---|
+| `KeyNotRegistered` | 9 | The account has no registered key |
+| `SignatureRequired` | 10 | The account has a key, so plain `settle` is refused |
+| `SignatureExpired` | 11 | `expires_at` is in the past |
+| `ExpiryTooFar` | 12 | `expires_at` is more than 86,400 seconds ahead |
+| `NonceUsed` | 13 | The nonce was already used for this account |
+| `AlreadyMigrated` | 14 | `migrate` was already run |
+| `KeyUnchanged` | 15 | `rotate_key` was given the stored key |
+
+Codes 1 to 8 are unchanged from v2. A signature that does not match the payload aborts the transaction with a crypto error, which the relay reports as `invalid-signature`. Events added: `key_set`, `key_rot`, `key_gone` and `migrated`. Rejected calls stop at the RPC simulation and have no transaction hash.
+
+---
+
 ## 10. Rate limits and security headers
 
 | Scope | Limit |
 |---|---|
 | Inbound SMS commands | 10 per sender per 60 s (in memory) |
-| `POST /api/send`, `POST /api/submit-payment` | 20 per minute |
+| `POST /api/send`, `POST /api/submit-payment`, `POST /api/wallet/register-key`, `POST /api/send-signed` | 20 per minute |
+| `GET /auth`, `POST /auth` | 30 per minute |
 | `GET /api/search-recipients` | 30 per minute and 300 per hour per user |
 | `GET /api/my-transactions` | 30 per minute per user |
 | `/api/activity/*` | 30 per minute per user |
@@ -984,7 +1162,7 @@ node server.js --replay-check  # replay evidence (writes replay-evidence.json), 
 node server.js --proof-check   # signed success case + Soroban idempotency case, prints Explorer links (writes proof-evidence.json)
 ```
 
-The offline tests cover signed-payload construction, tampering detection, the timestamp window, malformed-input handling, replay protection and the settlement module, including fee-bump and preview (last recorded run: 112 passed, 5 skipped, 117 total). The 5 live relay tests are skipped unless enabled:
+The offline tests cover signed-payload construction, tampering detection, the timestamp window, malformed-input handling, replay protection and the settlement module, including fee-bump and preview (last recorded run: 287 passed, 5 skipped, 292 total). The 5 live relay tests are skipped unless enabled:
 
 ```bash
 RUN_LIVE_SMS_TESTS=true TEST_SENDER_PHONE=... TEST_SENDER_ID=... TEST_SENDER_SECRET=... \
@@ -1026,7 +1204,9 @@ First, while online, save the recipient under **Settings, Contacts**. Then in th
 - **In-memory counters:** PIN lockout and the SMS rate limit reset when the Render service restarts. Request ID and nonce records stay in Firestore.
 - **Signing key:** the wallet signing key is held by the web client. A native Android SMS bridge is not part of this submission; the client hands the signed message to the phone's SMS app.
 - **PIN in SMS:** the 4–6 digit PIN is still sent together with the signature in the SMS body (MVP-stage choice).
-- **`/api/submit-payment`:** `senderId` is not tied to a login session. The signed XDR is bound to the sender's registered wallet, the recipient and the amount, but session binding should be added before any Mainnet use.
+- **`/api/submit-payment`:** with SEP-10 configured, the wallet session must match the sender's registered wallet. The route has no Firebase login check. The signed XDR is bound to the sender's registered wallet, the recipient and the amount.
+- **SEP-10 replay memory:** used challenges are kept in memory, so replay protection covers one server instance and resets when the service restarts.
+- **Signed payments are opt-in:** an account that has not registered a key uses plain `settle`. `POST /api/send-signed` does not ask for the PIN, because the on-chain signature is the authorization on that route.
 - **`REQUIRE_SIGNED_SMS=false`:** re-enables PIN-only SMS `SEND`; for legacy testing only.
 - **Firestore TTL:** `expiresAt` is written on `relay_requests` and `omnipay_used_nonces`; enable a TTL policy on that field in the Firebase console to remove old entries automatically.
 - **Admin key:** `ADMIN_API_KEY` is a single shared secret with no per-admin scoping. The reviewer key is shared privately and is rotated after the review.

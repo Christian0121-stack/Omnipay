@@ -3153,10 +3153,34 @@ function adminUserView(id, data) {
   };
 }
 
+async function authCreationTimes() {
+  const out = new Map();
+  try {
+    let token;
+    do {
+      const page = await getAuth().listUsers(1000, token);
+      for (const u of page.users) {
+        const ms = u.metadata && u.metadata.creationTime ? Date.parse(u.metadata.creationTime) : NaN;
+        if (!isNaN(ms)) out.set(u.uid, ms);
+      }
+      token = page.pageToken;
+    } while (token);
+  } catch (err) {
+    console.error('[api/admin/users] could not read sign-up times:', err.message);
+  }
+  return out;
+}
+
 app.get('/api/admin/users', requireAdminKey, adminUserActionLimiter, async (_req, res) => {
   try {
     const snap = await usersCol().limit(1000).get();
-    const users = snap.docs.map((d) => adminUserView(d.id, d.data()));
+    const created = await authCreationTimes();
+    const users = snap.docs.map((d) => {
+      const view = adminUserView(d.id, d.data());
+      const ms = created.get(d.id);
+      if (ms) view.createdAt = ms;
+      return view;
+    });
     users.sort((a, b) => (a.name || a.username).toLowerCase().localeCompare((b.name || b.username).toLowerCase()));
     res.json({ users, defaultPassword: ADMIN_RESET_PASSWORD, defaultPin: ADMIN_RESET_PIN });
   } catch (err) {

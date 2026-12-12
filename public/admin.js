@@ -85,8 +85,8 @@
     activeUploadUser: null,
     upQuery: '',
     upList: [],
-    userDate: { range: 'all', from: '', to: '' },
-    upDate: { range: 'all', from: '', to: '' }
+    userDate: { range: 'all', from: '', to: '', fromTime: '', toTime: '' },
+    upDate: { range: 'all', from: '', to: '', fromTime: '', toTime: '' }
   };
 
   function $(id) { return document.getElementById(id); }
@@ -729,13 +729,26 @@
     if (d.range === 'today') return k === dayKey(Date.now());
     if (d.from && k < d.from) return false;
     if (d.to && k > d.to) return false;
+    var t = timeKey(ms);
+    if (d.from && d.fromTime && k === d.from && t < d.fromTime) return false;
+    if (d.to && d.toTime && k === d.to && t > d.toTime) return false;
     return true;
+  }
+  function timeKey(ms) {
+    var d = new Date(ms);
+    return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+  }
+  function fmtClock(hhmm) {
+    var p = hhmm.split(':');
+    return new Date(2000, 0, 1, +p[0], +p[1]).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   }
 
   function dateNote(d) {
     if (d.range === 'all') return '';
     if (d.range === 'today') return 'Showing Today';
-    if (d.from && d.to) return 'Showing ' + (d.from === d.to ? fmtDay(d.from) : fmtDay(d.from) + ' – ' + fmtDay(d.to));
+    var tf = d.fromTime ? ' ' + fmtClock(d.fromTime) : '';
+    var tt = d.toTime ? ' ' + fmtClock(d.toTime) : '';
+    if (d.from && d.to) return 'Showing ' + (d.from === d.to && !tf && !tt ? fmtDay(d.from) : fmtDay(d.from) + tf + ' – ' + fmtDay(d.to) + tt);
     if (d.from) return 'Showing from ' + fmtDay(d.from);
     if (d.to) return 'Showing until ' + fmtDay(d.to);
     return 'Pick a date range';
@@ -752,6 +765,12 @@
     to.classList.toggle('hidden', d.range !== 'date');
     from.value = d.from;
     to.value = d.to;
+    var tFrom = $(prefix + 'TimeFrom');
+    var tTo = $(prefix + 'TimeTo');
+    tFrom.classList.toggle('hidden', d.range !== 'date');
+    tTo.classList.toggle('hidden', d.range !== 'date');
+    tFrom.value = d.fromTime || '';
+    tTo.value = d.toTime || '';
     from.max = d.to || t;
     to.min = d.from;
     to.max = t;
@@ -774,6 +793,14 @@
     $(prefix + 'DateTo').addEventListener('change', function (e) {
       d.to = e.target.value;
       if (d.from && d.to && d.to < d.from) d.from = d.to;
+      after();
+    });
+    $(prefix + 'TimeFrom').addEventListener('change', function (e) {
+      d.fromTime = e.target.value;
+      after();
+    });
+    $(prefix + 'TimeTo').addEventListener('change', function (e) {
+      d.toTime = e.target.value;
       after();
     });
   }

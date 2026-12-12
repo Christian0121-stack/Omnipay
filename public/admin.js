@@ -738,7 +738,7 @@
     var d = new Date(ms);
     return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
   }
-  function fmtClock(hhmm) {
+  function fmtHourMinute(hhmm) {
     var p = hhmm.split(':');
     return new Date(2000, 0, 1, +p[0], +p[1]).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   }
@@ -746,8 +746,8 @@
   function dateNote(d) {
     if (d.range === 'all') return '';
     if (d.range === 'today') return 'Showing Today';
-    var tf = d.fromTime ? ' ' + fmtClock(d.fromTime) : '';
-    var tt = d.toTime ? ' ' + fmtClock(d.toTime) : '';
+    var tf = d.fromTime ? ' ' + fmtHourMinute(d.fromTime) : '';
+    var tt = d.toTime ? ' ' + fmtHourMinute(d.toTime) : '';
     if (d.from && d.to) return 'Showing ' + (d.from === d.to && !tf && !tt ? fmtDay(d.from) : fmtDay(d.from) + tf + ' – ' + fmtDay(d.to) + tt);
     if (d.from) return 'Showing from ' + fmtDay(d.from);
     if (d.to) return 'Showing until ' + fmtDay(d.to);

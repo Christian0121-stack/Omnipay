@@ -3595,6 +3595,9 @@ app.post('/api/wallet/request-reset', requireUserToken, walletSelfResetLimiter, 
   }
 });
 
+const { registerReconciliationRoutes } = require('./ReconciliationApi');
+registerReconciliationRoutes(app, { requireAdminKey, getDb: () => db, limiter: adminUserActionLimiter });
+
 app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
   console.error('[error]', err && err.stack ? err.stack : err);

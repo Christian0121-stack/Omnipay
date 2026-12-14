@@ -144,30 +144,42 @@ function createSettlement({
       throw fail('fee-cap-exceeded', `estimated fee ${feeStroops} stroops is above the cap of ${feeCap} stroops`);
     }
     prepared.sign(getSigner());
+    const sentHashes = [];
+    const track = (envelope) => {
+      sentHashes.push(Buffer.from(envelope.hash()).toString('hex'));
+      return envelope;
+    };
+    try {
 
-    const feeSigner = activeFeeSigner();
-    let feeBumped = false;
-    let submission;
-    if (feeSigner) {
-      const bumped = StellarSdk.TransactionBuilder.buildFeeBumpTransaction(
-        feeSigner,
-        String(feeBumpBaseFee),
-        prepared,
-        networkPassphrase
-      );
-      bumped.sign(feeSigner);
-      submission = await submit(server, bumped);
-      feeBumped = submission.status !== 'ERROR';
-      if (submission.status === 'ERROR') submission = await submit(server, prepared);
-    } else {
-      submission = await submit(server, prepared);
-    }
-    if (submission.status === 'ERROR' || submission.status === 'TRY_AGAIN_LATER') {
-      throw fail(`submit-${String(submission.status).toLowerCase().replace(/_/g, '-')}`, `soroban-submit-${String(submission.status).toLowerCase()}`);
-    }
+      const feeSigner = activeFeeSigner();
+      let feeBumped = false;
+      let submission;
+      if (feeSigner) {
+        const bumped = StellarSdk.TransactionBuilder.buildFeeBumpTransaction(
+          feeSigner,
+          String(feeBumpBaseFee),
+          prepared,
+          networkPassphrase
+        );
+        bumped.sign(feeSigner);
+        submission = await submit(server, track(bumped));
+        feeBumped = submission.status !== 'ERROR';
+        if (submission.status === 'ERROR') submission = await submit(server, track(prepared));
+      } else {
+        submission = await submit(server, track(prepared));
+      }
+      if (submission.status === 'ERROR' || submission.status === 'TRY_AGAIN_LATER') {
+        throw fail(`submit-${String(submission.status).toLowerCase().replace(/_/g, '-')}`, `soroban-submit-${String(submission.status).toLowerCase()}`);
+      }
 
-    await waitForConfirmation(server, submission.hash);
-    return { hash: submission.hash, feeBumped, feeStroops };
+      await waitForConfirmation(server, submission.hash);
+      return { hash: submission.hash, feeBumped, feeStroops };
+    } catch (err) {
+      if (String(err.code || '').startsWith('submit-')) throw err;
+      const all = [...new Set([...(err.txHashes || []), ...(err.txHash ? [err.txHash] : []), ...sentHashes])];
+      if (all.length) err.txHashes = all;
+      throw err;
+    }
   }
 
   async function settleAtomicDetailed({ requestId, from, to, amount }) {

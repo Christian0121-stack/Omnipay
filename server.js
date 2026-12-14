@@ -651,6 +651,7 @@ const RELAY_STATUS = {
   CONFIRMED: 'confirmed',
   SETTLED: 'settled',
   FAILED: 'failed',
+  QUEUED: 'queued',
 };
 async function createRelayRecord({ channel, senderPhone, senderId, recipient, amount, signedPayload }) {
   const ref = relayTransactionsCol().doc();
@@ -854,6 +855,34 @@ function parseCommand(text) {
   }
   return { type: 'UNKNOWN' };
 }
+async function completeSettlement({ sender, recipient, amount, mode, relayId, txHash, sorobanTxHash }) {
+  const senderName = sender.username || sender.id;
+  const recipientName = recipient.username || recipient.id;
+  const icon = mode === 'sms' ? '📱' : '🔐';
+  const channelNote = mode === 'sms' ? 'SMS' : 'signed API';
+  const senderPublicKey = sender.walletPublic;
+  const [chainSenderBal, chainRecipientBal] = await Promise.all([
+    getStellarNativeBalance(senderPublicKey),
+    getStellarNativeBalance(recipient.walletPublic),
+  ]);
+
+  const newSenderBal = chainSenderBal != null ? chainSenderBal : (sender.xlmBalance || 0) - amount;
+  const newRecipientBal = chainRecipientBal != null ? chainRecipientBal : (recipient.xlmBalance || 0) + amount;
+
+  await usersCol().doc(sender.id).update({ xlmBalance: newSenderBal });
+  await usersCol().doc(recipient.id).update({ xlmBalance: newRecipientBal });
+
+  const base = { id: 'tx-' + txHash.substring(0, 8), amount, status: 'synced', mode, txHash, ts: Date.now(), icon };
+  if (sorobanTxHash) base.sorobanTxHash = sorobanTxHash;
+  await recordTransaction(sender.id, { ...base, type: 'send', name: `To @${recipientName}`, note: `Sent via ${channelNote}` });
+  await recordTransaction(recipient.id, { ...base, type: 'receive', name: `From @${senderName}`, note: `Received via ${channelNote}` });
+
+  await updateRelayStatus(relayId, RELAY_STATUS.SETTLED);
+
+  log('ok', 'payment', `${amount} ${ASSET_LABEL} settled via ${channelNote} | @${senderName} -> @${recipientName} | tx ${txHash.slice(0, 12)}...`);
+  return { ok: true, txHash, sorobanTxHash, newSenderBal, newRecipientBal, relayId };
+}
+
 async function executeSend({ sender, recipient, amount, mode, relayId, requestId, signed }) {
   if ((sender.xlmBalance || 0) < amount) {
     await updateRelayStatus(relayId, RELAY_STATUS.VALIDATION_FAILED, { detail: 'insufficient-balance' });
@@ -901,6 +930,8 @@ async function executeSend({ sender, recipient, amount, mode, relayId, requestId
           to: recipient.walletPublic,
           amount,
         };
+        const forced = forcedFailures.take();
+        if (forced) throw forced;
         const settled = signed
           ? await settlementV2.settleSignedDetailed({ ...settleArgs, ...signed })
           : await settlementV2.settleAtomicDetailed(settleArgs);
@@ -910,6 +941,26 @@ async function executeSend({ sender, recipient, amount, mode, relayId, requestId
       } catch (v2Err) {
         const code = v2Err.code === 'already-settled' ? 'duplicate-request' : v2Err.code || 'settlement-failed';
         log('error', 'settlement', `Atomic settlement failed (${code}): ${v2Err.message}`);
+        if (retryQueue && isRetryableSettlementError(v2Err)) {
+          const queued = await retryQueue.enqueue({
+            relayId,
+            requestId: requestId || relayId,
+            mode,
+            senderId: sender.id,
+            recipientId: recipient.id,
+            from: sender.walletPublic,
+            to: recipient.walletPublic,
+            amount,
+            signed: signed || null,
+            error: v2Err,
+          });
+          if (queued.ok) {
+            await logEvent(sender.id, '⏳', `${channelNote} payment queued for retry: ${code}`, 'warn');
+            await updateRelayFields(relayId, { sorobanContractId: SOROBAN_V2_CONTRACT_ID, retryQueued: true });
+            await updateRelayStatus(relayId, RELAY_STATUS.QUEUED, { detail: code });
+            return { ok: false, queued: true, code: 'queued', detail: code, relayId };
+          }
+        }
         await logEvent(sender.id, '❌', `${channelNote} payment failed: ${code}`, 'error');
         await updateRelayFields(relayId, {
           sorobanContractId: SOROBAN_V2_CONTRACT_ID,
@@ -960,27 +1011,7 @@ async function executeSend({ sender, recipient, amount, mode, relayId, requestId
       }
     }
 
-    const senderPublicKey = sender.walletPublic;
-    const [chainSenderBal, chainRecipientBal] = await Promise.all([
-      getStellarNativeBalance(senderPublicKey),
-      getStellarNativeBalance(recipient.walletPublic),
-    ]);
-
-    const newSenderBal = chainSenderBal != null ? chainSenderBal : (sender.xlmBalance || 0) - amount;
-    const newRecipientBal = chainRecipientBal != null ? chainRecipientBal : (recipient.xlmBalance || 0) + amount;
-
-    await usersCol().doc(sender.id).update({ xlmBalance: newSenderBal });
-    await usersCol().doc(recipient.id).update({ xlmBalance: newRecipientBal });
-
-    const base = { id: 'tx-' + txHash.substring(0, 8), amount, status: 'synced', mode, txHash, ts: Date.now(), icon };
-    if (sorobanTxHash) base.sorobanTxHash = sorobanTxHash;
-    await recordTransaction(sender.id, { ...base, type: 'send', name: `To @${recipientName}`, note: `Sent via ${channelNote}` });
-    await recordTransaction(recipient.id, { ...base, type: 'receive', name: `From @${senderName}`, note: `Received via ${channelNote}` });
-
-    await updateRelayStatus(relayId, RELAY_STATUS.SETTLED);
-
-    log('ok', 'payment', `${amount} ${ASSET_LABEL} settled via ${channelNote} | @${senderName} -> @${recipientName} | tx ${txHash.slice(0, 12)}...`);
-    return { ok: true, txHash, sorobanTxHash, newSenderBal, newRecipientBal, relayId };
+    return await completeSettlement({ sender, recipient, amount, mode, relayId, txHash, sorobanTxHash });
   } catch (err) {
     const detail = err.response?.data?.extras?.result_codes || err.message;
     log('error', 'stellar', `Payment failed: ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`);
@@ -1190,6 +1221,12 @@ async function handleIncomingSms(senderPhone, messageText, eventKey) {
           requestId: sig ? sig.requestId : relayId,
         });
 
+        if (result.queued) {
+          requestOutcome = 'queued';
+          requestExtra = { detail: result.detail };
+          await sendSms(senderPhone, 'OmniPay: The network is busy. Your payment is queued and will be retried automatically. You will get an SMS when it is done.');
+          return;
+        }
         if (!result.ok) {
           requestOutcome = REJECTED_SEND_CODES.includes(result.code) ? 'rejected' : 'failed';
           requestExtra = { detail: result.code };
@@ -2769,6 +2806,10 @@ app.post('/api/send', paymentEndpointLimiter, async (req, res) => {
     }
 
     const result = await executeSend({ sender, recipient, amount: amt, mode: 'api', relayId, requestId });
+    if (result.queued) {
+      await finishSignedRequest(requestId, 'queued', { detail: result.detail });
+      return res.status(202).json({ queued: true, status: 'queued', detail: result.detail, relayId });
+    }
     if (!result.ok) {
       await finishSignedRequest(requestId, REJECTED_SEND_CODES.includes(result.code) ? 'rejected' : 'failed', { detail: result.code });
       return res.status(422).json({ error: result.code, detail: result.detail, relayId });
@@ -3597,6 +3638,104 @@ app.post('/api/wallet/request-reset', requireUserToken, walletSelfResetLimiter, 
 
 const { registerReconciliationRoutes } = require('./ReconciliationApi');
 registerReconciliationRoutes(app, { requireAdminKey, getDb: () => db, limiter: adminUserActionLimiter });
+
+const { createRetryQueue } = require('./RetryQueue');
+const { createRetryProcessor, createFaultInjector, isRetryableSettlementError } = require('./RetryProcessor');
+
+const forcedFailures = createFaultInjector(process.env.NODE_ENV === 'production' ? 0 : process.env.FORCE_SETTLE_FAILURES);
+if (forcedFailures.remaining() > 0) {
+  log('warn', 'retry', `Forced settlement failures are ON (${forcedFailures.remaining()}). For testing only.`);
+}
+const retryQueue = SETTLEMENT_V2 && String(process.env.RETRY_QUEUE || 'on').toLowerCase() !== 'off'
+  ? createRetryQueue({
+      getDb: () => db,
+      log,
+      maxAttempts: parseInt(process.env.RETRY_MAX_ATTEMPTS, 10) || 6,
+      baseDelayMs: parseInt(process.env.RETRY_BASE_DELAY_MS, 10) || 30000,
+    })
+  : null;
+
+async function finalizeQueuedJob(job, settled) {
+  const [senderSnap, recipientSnap, relaySnap] = await Promise.all([
+    usersCol().doc(job.senderId).get(),
+    usersCol().doc(job.recipientId).get(),
+    relayTransactionsCol().doc(job.relayId).get(),
+  ]);
+  if (!senderSnap.exists || !recipientSnap.exists) throw new Error('queued-payment-user-missing');
+  if (relaySnap.exists && relaySnap.data().status === RELAY_STATUS.SETTLED) return;
+  const sender = { id: senderSnap.id, ...senderSnap.data() };
+  const recipient = { id: recipientSnap.id, ...recipientSnap.data() };
+  await updateRelayStatus(job.relayId, RELAY_STATUS.CONFIRMED, { txHash: settled.txHash });
+  await updateRelayFields(job.relayId, {
+    sorobanTxHash: settled.txHash,
+    sorobanContractId: SOROBAN_V2_CONTRACT_ID,
+    sorobanRecordStatus: 'recorded',
+    settlementPath: 'v2-atomic',
+    feeBumped: Boolean(settled.feeBumped),
+    retryAttempts: job.attempts,
+    ...(settled.feeBumped && feeBumpKeypair ? { feeSponsor: feeBumpKeypair.publicKey() } : {}),
+  });
+  const result = await completeSettlement({
+    sender,
+    recipient,
+    amount: job.amount,
+    mode: job.mode,
+    relayId: job.relayId,
+    txHash: settled.txHash,
+    sorobanTxHash: settled.txHash,
+  });
+  const requestSnap = await signedRequestsCol().doc(String(job.requestId)).get();
+  if (requestSnap.exists) await finishSignedRequest(job.requestId, 'processed', { txHash: settled.txHash, sorobanTxHash: settled.txHash });
+  notifyAppPayment({ sender, recipient, amount: job.amount, result });
+}
+
+async function failQueuedJob(job, err, reason) {
+  await updateRelayFields(job.relayId, { sorobanRecordStatus: 'failed', sorobanRecordError: `soroban:${err.message}` });
+  await updateRelayStatus(job.relayId, RELAY_STATUS.FAILED, { detail: reason });
+  const requestSnap = await signedRequestsCol().doc(String(job.requestId)).get();
+  if (requestSnap.exists) await finishSignedRequest(job.requestId, 'failed', { detail: reason });
+  await logEvent(job.senderId, '❌', `Queued payment failed: ${reason}`, 'error');
+  const senderSnap = await usersCol().doc(job.senderId).get();
+  const phone = senderSnap.exists ? senderSnap.data().phone : null;
+  if (phone) {
+    await sendSms(phone, `OmniPay: Your payment of ${job.amount} ${ASSET_LABEL} could not be completed (${reason}). Nothing was deducted.`);
+  }
+}
+
+if (retryQueue) {
+  const retryProcessor = createRetryProcessor({
+    queue: retryQueue,
+    getServer: () => sorobanServer,
+    settlement: settlementV2,
+    beforeSubmit: () => {
+      const forced = forcedFailures.take();
+      if (forced) throw forced;
+    },
+    resolveHash: async (requestId) => {
+      const snap = await db.collection('omnipay_chain_events').where('requestId', '==', String(requestId)).get();
+      const hit = snap.docs.map((d) => d.data()).find((e) => e.name === 'settled');
+      return hit ? hit.txHash : null;
+    },
+    finalize: finalizeQueuedJob,
+    giveUp: failQueuedJob,
+    log,
+  });
+  if (process.env.NODE_ENV !== 'test') {
+    retryProcessor.start({ intervalMs: parseInt(process.env.RETRY_POLL_MS, 10) || 5000 });
+  }
+  log('ok', 'retry', 'Retry queue is on.');
+}
+
+app.get('/api/admin/retry-queue', requireAdminKey, adminUserActionLimiter, async (_req, res) => {
+  if (!retryQueue) return res.status(503).json({ error: 'retry queue is off' });
+  try {
+    res.set('Cache-Control', 'no-store');
+    return res.json(await retryQueue.overview());
+  } catch (err) {
+    console.error('[api/admin/retry-queue] failed:', err.message);
+    return res.status(500).json({ error: 'internal error' });
+  }
+});
 
 app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);

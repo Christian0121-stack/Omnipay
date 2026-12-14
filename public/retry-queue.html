@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>OmniPay Admin · Retry queue</title>
+<link rel="icon" type="image/x-icon" href="OMNIPAYLOGO.ico">
+<style>
+:root { --bg:#EEF4FF; --card:#fff; --text:#1E3A5F; --muted:#5E7A99; --border:#CCDAF5; --primary:#2563EB; --ok:#10B981; --bad:#EF4444; --warn:#F59E0B; }
+@media (prefers-color-scheme: dark) { :root { --bg:#0B1220; --card:#121C30; --text:#E6EEF9; --muted:#8FA6C4; --border:#24344F; } }
+* { box-sizing: border-box; }
+body { margin:0; font-family: Inter, system-ui, -apple-system, Segoe UI, sans-serif; background:var(--bg); color:var(--text); }
+main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 22px; margin: 0 0 4px; }
+.sub { color: var(--muted); font-size: 14px; margin-bottom: 20px; }
+.card { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:16px; margin-bottom:16px; }
+.row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+input { flex:1; min-width:220px; padding:10px 12px; border-radius:10px; border:1px solid var(--border); background:transparent; color:var(--text); font-size:14px; }
+button { padding:10px 16px; border-radius:10px; border:0; background:var(--primary); color:#fff; font-weight:600; cursor:pointer; }
+button.ghost { background:transparent; color:var(--text); border:1px solid var(--border); }
+.stats { display:grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap:12px; }
+.stat { padding:12px; border:1px solid var(--border); border-radius:12px; }
+.stat b { display:block; font-size:24px; }
+.stat span { color:var(--muted); font-size:13px; }
+.stat.bad b { color:var(--bad); }
+.stat.good b { color:var(--ok); }
+.stat.warn b { color:var(--warn); }
+table { width:100%; border-collapse: collapse; font-size:13px; }
+th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--border); vertical-align:top; word-break:break-word; }
+th { color:var(--muted); font-weight:600; }
+.tag { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:600; background:rgba(245,158,11,.16); color:var(--warn); }
+.tag.done { background:rgba(16,185,129,.14); color:var(--ok); }
+.tag.dead, .tag.review { background:rgba(239,68,68,.14); color:var(--bad); }
+.tag.processing { background:rgba(37,99,235,.14); color:var(--primary); }
+.steps { color:var(--muted); font-size:12px; margin-top:4px; }
+a { color:var(--primary); }
+.muted { color:var(--muted); }
+.hidden { display:none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Retry queue</h1>
+  <div class="sub">Payments whose first attempt failed for a temporary reason. They are retried automatically, and never settled twice.</div>
+
+  <div class="card">
+    <div class="row">
+      <input id="key" type="password" placeholder="Admin key" autocomplete="off">
+      <button id="load">Load</button>
+      <button id="refresh" class="ghost hidden">Refresh</button>
+    </div>
+    <div id="error" class="muted" style="margin-top:8px"></div>
+  </div>
+
+  <div id="out" class="hidden">
+    <div class="card"><div class="stats" id="stats"></div></div>
+    <div class="card">
+      <h2 style="font-size:16px;margin:0 0 10px">Jobs</h2>
+      <div id="empty" class="muted hidden">The queue is empty.</div>
+      <table id="table" class="hidden">
+        <thead><tr><th>Status</th><th>Request</th><th>Channel</th><th>Attempts</th><th>Last error</th><th>Result</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+<script src="retry-queue.js"></script>
+</body>
+</html>

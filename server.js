@@ -2808,7 +2808,7 @@ app.post('/api/send', paymentEndpointLimiter, async (req, res) => {
     const result = await executeSend({ sender, recipient, amount: amt, mode: 'api', relayId, requestId });
     if (result.queued) {
       await finishSignedRequest(requestId, 'queued', { detail: result.detail });
-      return res.status(202).json({ queued: true, status: 'queued', detail: result.detail, relayId });
+      return res.status(202).json({ ok: false, error: 'queued', queued: true, status: 'queued', detail: result.detail, relayId });
     }
     if (!result.ok) {
       await finishSignedRequest(requestId, REJECTED_SEND_CODES.includes(result.code) ? 'rejected' : 'failed', { detail: result.code });

@@ -3360,6 +3360,7 @@ var RELAY_ERROR_MESSAGES = {
   'incorrect pin':            'Incorrect PIN. Payment was not sent.',
   'recipient not found':      'Recipient is not registered on OmniPay.',
   'insufficient-balance':     'Insufficient balance.',
+  'queued':                   'The network is busy. Your payment is queued and will be retried automatically. Check your activity for the result.',
   'self-send':                'You cannot send money to yourself.',
   'signer-not-enabled':       'Settlement is not enabled on your wallet yet. Try again.',
   'settlement-not-configured':'Settlement is unavailable right now.',

@@ -62,3 +62,23 @@ Send a payment. The first attempt fails and the payment is queued. The retry fai
 ## Tests
 
 `RetryQueue.test.js` (15), `RetryProcessor.test.js` (26) and `Settlement.hashes.test.js` (5) cover the queue, the retry rules, the forced failures, two workers at the same time, and the hashes of sent transactions.
+
+## Result of the forced-failure demo (2026-12-15)
+
+A local server was started with `FORCE_SETTLE_FAILURES=2` and `RETRY_BASE_DELAY_MS=5000`. A 5 XLM payment was sent between two test accounts through the signed API.
+
+| Time (UTC+8) | Event |
+|---|---|
+| 03:31:42 | The request was accepted |
+| 03:31:44 | Attempt 1 failed (forced): the payment was queued |
+| 03:31:58 | Attempt 2 failed (forced): a new try was scheduled |
+| 03:32:19 | Attempt 3 settled on chain |
+| 03:32:21 | The job was marked done after 3 of 6 attempts |
+
+Request `5f87f550cc7e6328ec…`, transaction `24f1a84cd3b0…`.
+
+After the run, `node scripts/run-indexer.js` reported 143 of 143 payments matched (100%) and the number of chain-only events unchanged at 2 (the two key rotation payments). A second settlement of the same request would have shown up as one more chain-only event, so the payment was settled once.
+
+A later payment of 11 XLM went through the normal path without the queue, because the forced failures were used up.
+
+This was shown on the online (signed API) path. The SMS path uses the same queue and is covered by the unit tests, but it was not run live.

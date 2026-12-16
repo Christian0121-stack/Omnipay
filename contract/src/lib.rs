@@ -1,4 +1,5 @@
 #![no_std]
+#![allow(clippy::too_many_arguments)]
 //! OmniPay settlement contract v3 (Stellar Testnet).
 //!
 //! v2 moves the value itself through the Stellar Asset Contract (SAC) and writes the

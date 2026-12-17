@@ -26,6 +26,7 @@ Team THE MOON PROJECT, Stellar Philippines chapter, Instawards Sprint 2. Branch 
 | README with the Week 4 section | [`README.md`](../README.md) |
 | API documentation with the two admin endpoints, the `202 queued` answer and the `queued` status | [`API_DOCUMENTATION.md`](../API_DOCUMENTATION.md) |
 | Sequence diagrams (SMS payment, signed payment, retry queue, reconciliation, key rotation) | [`sequence-diagrams.md`](sequence-diagrams.md) |
+| Architecture diagram | [`architecture.md`](architecture.md) |
 | Audit-Readiness Pack | [`audit-readiness.md`](audit-readiness.md) |
 
 ## On chain references

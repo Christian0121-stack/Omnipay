@@ -42,6 +42,7 @@ Network: Testnet. Test XLM only, no real money.
 | Retry queue | [`docs/retry-queue.md`](docs/retry-queue.md) |
 | Negative-path tests | [`docs/negative-paths.md`](docs/negative-paths.md) |
 | Sequence diagrams | [`docs/sequence-diagrams.md`](docs/sequence-diagrams.md) |
+| Architecture | [`docs/architecture.md`](docs/architecture.md) |
 | Audit-Readiness Pack | [`docs/audit-readiness.md`](docs/audit-readiness.md) |
 | Week 4 evidence index | [`docs/week4-evidence.md`](docs/week4-evidence.md) |
 | Stellar TOML (SEP-1) | https://omnipay.website/.well-known/stellar.toml |

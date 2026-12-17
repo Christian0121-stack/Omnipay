@@ -37,6 +37,11 @@ Network: Testnet. Test XLM only, no real money.
 | Week 2 evidence | [`docs/week2-evidence.md`](docs/week2-evidence.md) |
 | Week 3 evidence | [`docs/week3-evidence.md`](docs/week3-evidence.md) |
 | Week 3 milestone report | [`docs/week3-milestone-report.md`](docs/week3-milestone-report.md) |
+| GitHub repository (Sprint 2, Week 4 branch) | https://github.com/Christian0121-stack/Omnipay/tree/sprint-2-week-4 |
+| Reconciliation | [`docs/reconciliation.md`](docs/reconciliation.md) |
+| Retry queue | [`docs/retry-queue.md`](docs/retry-queue.md) |
+| Negative-path tests | [`docs/negative-paths.md`](docs/negative-paths.md) |
+| Sequence diagrams | [`docs/sequence-diagrams.md`](docs/sequence-diagrams.md) |
 | Stellar TOML (SEP-1) | https://omnipay.website/.well-known/stellar.toml |
 | TypeScript bindings for contract v2 | [`bindings/omnipay-settlement`](bindings/omnipay-settlement) |
 | SMS gateway number (send test SMS here) | `09612490625` (+63 961 249 0625) |
@@ -107,6 +112,17 @@ See [Status](#status) for what is done and what is still open.
 - **SEP-10 wallet sessions:** `GET /auth` and `POST /auth` issue a short-lived session token after the wallet signs a challenge. The signed payment routes and `POST /api/submit-payment` check the token (see [Wallet sessions (SEP-10)](#wallet-sessions-sep-10)).
 - **Tests:** 84 contract tests and 287 passing JavaScript tests.
 - **Evidence:** the upgrade transactions, key registration, rotation, signed settlements and the rejected cases are listed in [`docs/week3-evidence.md`](docs/week3-evidence.md). The milestone report is [`docs/week3-milestone-report.md`](docs/week3-milestone-report.md).
+
+## What Sprint 2, Week 4 adds
+
+The Week 4 code is on the `sprint-2-week-4` branch. The live Render service still runs the Week 3 build, so the pages and endpoints below run locally or on a deploy of that branch.
+
+- **Event indexer and reconciliation:** `Indexer.js` reads the contract's events with the Soroban RPC `getEvents` method and compares each settled relay record with the event of the same transaction. On 2026-12-14, 141 of 141 checked payments matched, and 2 orphan events were found. Both come from the key rotation demo, which called the contract without the relay. `/reconciliation.html` shows the latest run and every flagged row. A deliberate mismatch (amount 55 against 56) was flagged and then restored. See [`docs/reconciliation.md`](docs/reconciliation.md).
+- **Durable retry queue:** a payment that fails for a temporary reason, such as a busy network or a timeout, is stored in Firestore and retried with a growing delay instead of being dropped. One job per payment, a lease so that two workers never take the same job, a check of every earlier transaction hash before sending again, and the contract's own `already-settled` check keep a payment from being settled twice. The relay record gets the new status `queued`, and the user is told by SMS or by an HTTP `202` answer. A forced-failure demo (two forced failures, settled on the third attempt, no duplicate settlement) and `/retry-queue.html` are described in [`docs/retry-queue.md`](docs/retry-queue.md).
+- **Negative-path tests:** the contract's 84 tests cover tampered, expired, replayed, over-cap, paused and unregistered or revoked key requests. [`docs/negative-paths.md`](docs/negative-paths.md) lists the tests for each case and the evidence seen on Testnet. The over-cap and paused cases are covered by tests only and were not run on Testnet.
+- **Static checks:** `cargo clippy --all-targets` reports no warnings. The only lint that fired, `too_many_arguments` on the contract functions, is allowed at the top of `contract/src/lib.rs`, because fewer arguments would change the interface of the deployed contract.
+- **Tests:** 84 contract tests and 364 passing JavaScript tests. The 5 skipped tests are the live relay tests, which run only when enabled.
+- **Documentation:** [`docs/sequence-diagrams.md`](docs/sequence-diagrams.md) draws the main flows.
 
 ## What Week 3 added (Sprint 1)
 
@@ -182,6 +198,11 @@ Set each variable once in `.env` (or in the Render dashboard). The server exits 
 | `SMS_DEDUP_WINDOW_MS` | no | Window in which an identical SMS from the same sender is treated as a duplicate gateway delivery. Default `3000`. |
 | `SMS_ASSET_LABEL` | no | Asset label used in SMS replies. Default `XLM`. |
 | `APP_PAYMENT_SMS` | no | Set to `false` to stop confirmation SMS after payments made through `/api/send`. Default `true`. |
+| `RETRY_QUEUE` | no | `on` (default) or `off`. The retry queue works only with `SETTLEMENT_MODE=v2`. |
+| `RETRY_MAX_ATTEMPTS` | no | Attempts for one queued payment, including the first. Default `6`. |
+| `RETRY_BASE_DELAY_MS` | no | First wait before a retry. It doubles each time, up to 15 minutes. Default `30000`. |
+| `RETRY_POLL_MS` | no | How often the worker looks for due jobs. Default `5000`. |
+| `FORCE_SETTLE_FAILURES` | no | For testing only. Fails the next N settlement attempts. Ignored when `NODE_ENV=production`. Default `0`. |
 | `ALLOWED_ORIGINS` | no | Comma-separated list of allowed CORS origins. |
 | `EXPLORER_BASE_URL` | no | Explorer base URL used in `--proof-check` output. Default `https://stellar.expert/explorer/testnet`. |
 
@@ -535,6 +556,8 @@ Each document keeps the full `statusHistory` with timestamps and a failure `deta
 
 In v2 mode the payment and the contract record are one transaction, so `txHash` and `sorobanTxHash` hold the same hash. The document also stores `settlementPath: "v2-atomic"` and `feeBumped`, and `feeSponsor` when a sponsor account paid the fee.
 
+A settlement that fails for a temporary reason moves to `QUEUED` instead of `FAILED`. The retry queue settles it later, and the record then continues to `CONFIRMED` and `SETTLED`. If every attempt fails, the record becomes `FAILED` with the detail `retry-exhausted`.
+
 A `SEND` from a phone number with no linked account is recorded as `validation_failed` with detail `unknown-sender` and shown on the dashboard with a "No linked account" badge. No SMS is sent back to that number.
 
 ## Monitoring dashboard
@@ -581,6 +604,7 @@ npm run test:live                   # 5 live relay tests (needs a running server
 node server.js --replay-check       # replay harness, writes replay-evidence.json
 node server.js --proof-check        # signed settlement proof with Explorer links, writes proof-evidence.json
 cd contract && cargo test           # Soroban contract tests (84, including the v3 tests)
+node scripts/run-indexer.js --no-write  # reads the contract events and reconciles them, nothing is saved
 ```
 
 - **`Signature.test.js` (offline):** payload format (field order, `OMNIPAY-v1` prefix, 7-decimal amount, determinism), valid signatures, tampering of amount, recipient, sender, nonce and request ID, wrong key and flipped signature byte, timestamp window (inside, at the edge, expired, future, non-numeric), and malformed input (missing fields, `|` in a field, non-numeric amount, invalid public key, wrong-length or non-base64 signature).
@@ -590,6 +614,8 @@ cd contract && cargo test           # Soroban contract tests (84, including the 
 - **Live SMS relay tests (5 tests):** enabled with `RUN_LIVE_SMS_TESTS=true` and run against a running server through `/dev/simulate-sms`, so the server must be local. They use a wrong PIN with valid signatures so no funds move. Required variables: `TEST_SENDER_PHONE`, `TEST_SENDER_ID`, `TEST_SENDER_SECRET`, `TEST_RECIPIENT`, `ADMIN_API_KEY` (optional: `TEST_SERVER_URL`, `TEST_WRONG_PIN`). Cases: unsigned `SEND`, tampered signature, expired timestamp, replayed request ID, reused nonce.
 - **`--replay-check`:** one original request, three replays and a nonce reuse through the claim logic, with seven checks (original accepted, replays rejected, nonce reuse rejected, single settlement, single transaction hash, balance unchanged, replay attempts recorded). Expect `RESULT: PASS`.
 - **`--proof-check`:** requires `TEST_SENDER_ID`, `TEST_SENDER_SECRET`, `TEST_SENDER_PIN` and `TEST_RECIPIENT` (optional: `TEST_RECIPIENT_PUBLIC`, `TEST_AMOUNT`, `TEST_UNAUTHORIZED_ID`, `PROOF_SETTLE_WAIT_MS`). Runs a signed `/api/send` success case, a Soroban idempotency case and no-settlement cases, and prints Testnet Explorer links.
+- **`Indexer.test.js` (19), `RpcClient.test.js` (5), `ReconciliationApi.test.js` (3) and `mismatch-demo.test.js` (4):** event decoding, the windowed reads of `getEvents`, every reconciliation status, the admin endpoint and the deliberate mismatch demo.
+- **`RetryQueue.test.js` (15), `RetryProcessor.test.js` (26) and `Settlement.hashes.test.js` (5):** one job per payment, the lease with two workers at the same time, the backoff, the check of earlier transaction hashes, the forced failures, and the hashes of the transactions that were sent.
 
 ### Local test table (signed requests through `/dev/simulate-sms`)
 
@@ -632,6 +658,12 @@ Firestore holds application state only. The Stellar Testnet is the authoritative
 | `omnipay_used_nonces` | Anti-replay: claimed `(senderId, nonce)` pairs for signed requests. |
 | `omnipay_events` | Server-side activity and error log (for example wrong-PIN and failed-payment events). |
 | `users/{uid}/activity` | Sign-in and security event log. |
+| `omnipay_chain_events` | Contract events read by the indexer, one document per event. |
+| `omnipay_reconciliation` | Result of comparing each settled relay record with its chain event. |
+| `omnipay_reconciliation_runs` | One summary per indexer run. |
+| `omnipay_indexer_state` | Where the indexer stopped, so the next run continues from there. |
+| `omnipay_reconciliation_demo` | The original value kept by the deliberate mismatch demo. |
+| `omnipay_retry_queue` | One job per queued payment, with its attempts, errors and the transaction hashes sent. |
 
 > Set a Firestore TTL policy on the `expiresAt` field of `relay_requests` and `omnipay_used_nonces` (Console, Firestore, Indexes, TTL) so old idempotency records are removed automatically.
 
@@ -645,6 +677,11 @@ Firestore holds application state only. The Stellar Testnet is the authoritative
 ├── Settlement.js          # Contract single-transaction settlement, signed settlement, key calls, fee-bump and preview
 ├── SignedPayments.js      # /api/wallet/register-key and /api/send-signed handlers
 ├── Sep10.js               # SEP-10 challenge, wallet session token and session checks
+├── Indexer.js             # Reads contract events and reconciles them with relay records
+├── RpcClient.js           # Direct Soroban RPC client used by the indexer
+├── ReconciliationApi.js   # GET /api/admin/reconciliation
+├── RetryQueue.js          # Firestore-backed retry queue
+├── RetryProcessor.js      # Retry worker, retry rules and forced-failure hook
 ├── Settlement.test.js     # Settlement module unit tests
 ├── Signature.test.js      # Signature unit tests and live SMS relay tests
 ├── babel.config.js        # Babel preset for Jest
@@ -665,6 +702,10 @@ Firestore holds application state only. The Stellar Testnet is the authoritative
 │   ├── week2-evidence.md  # Sprint 2, Week 2 evidence
 │   ├── week3-evidence.md  # Sprint 2, Week 3 evidence
 │   ├── week3-milestone-report.md  # Sprint 2, Week 3 milestone report
+│   ├── reconciliation.md  # Indexer and reconciliation, with results
+│   ├── retry-queue.md     # Durable retry queue and the forced-failure demo
+│   ├── negative-paths.md  # Negative-path test matrix
+│   ├── sequence-diagrams.md  # Sequence diagrams of the main flows
 │   ├── SETTLEMENT_ORDER_REVIEW.md
 │   └── images/            # User guide pages used in this README
 │       ├── 01-register.png
@@ -677,6 +718,8 @@ Firestore holds application state only. The Stellar Testnet is the authoritative
 │   ├── styles.css
 │   ├── admin.html         # Monitoring dashboard
 │   ├── admin.js
+│   ├── reconciliation.html  # Reconciliation dashboard (with reconciliation.js)
+│   ├── retry-queue.html     # Retry queue dashboard (with retry-queue.js)
 │   ├── sw.js              # Service worker (offline support)
 │   └── manifest.webmanifest
 ├── package.json
@@ -686,6 +729,15 @@ Firestore holds application state only. The Stellar Testnet is the authoritative
 ```
 
 ## Status
+
+**Sprint 2, Week 4** - Event indexer and reconciliation, durable retry queue, negative-path tests.
+
+- [x] Event indexer that reads the contract's `getEvents` and reconciles every settled payment
+- [x] Reconciliation dashboard with a flagged-rows view, and a deliberate mismatch demo
+- [x] Durable Firestore retry queue, with a forced-failure demo that settled on the third attempt and created no duplicate settlement
+- [x] Negative-path matrix for tampered, expired, replayed, over-cap, paused and unregistered key requests (84 contract tests)
+- [x] `cargo clippy --all-targets` with no warnings
+- [x] 364 JavaScript tests passing (5 live tests skipped unless enabled)
 
 **Sprint 2, Week 3** - Contract v3 with a key registry and signed settlement, in-place upgrade, SEP-10 wallet sessions.
 
@@ -760,6 +812,10 @@ The phone number and email only confirm who owns the account. They do not replac
 
 ## Known limitations
 
+- **Reconciliation runs on demand:** the indexer runs when someone runs `node scripts/run-indexer.js`. The dashboard shows the result of the latest run, not live data.
+- **The public RPC keeps about 7 days of events:** payments older than the first indexed event are marked `not_checked` and never counted as matched.
+- **The retry queue covers temporary failures only:** a payment that the contract rejects (paused, over the cap, bad signature and similar) is not retried. The queue needs `SETTLEMENT_MODE=v2`.
+- **A queued payment does not move balances:** the balances and the history change only when the payment settles.
 - **Preview figures are estimates:** the fee and the resources (CPU instructions, ledger read and write bytes) come from the RPC simulation. The fee actually charged can differ slightly. The estimated fee is stored only for payments settled after this feature was deployed.
 - **Fee sponsor funds:** the sponsor account holds Testnet XLM and pays the fee of every sponsored settlement. Refill it with Friendbot when it runs low. Without a sponsor, the sender pays the network fee.
 

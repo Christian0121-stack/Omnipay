@@ -119,6 +119,9 @@ function createSignedPayments({
         requestId: String(requestId),
         signed: { nonce, expiresAt, signature },
       });
+      if (result.queued) {
+        return res.status(202).json({ ok: false, error: 'queued', queued: true, status: 'queued', detail: result.detail, relayId });
+      }
       if (!result.ok) return res.status(422).json({ error: result.code, detail: result.detail, relayId });
 
       return res.json({

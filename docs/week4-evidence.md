@@ -1,6 +1,6 @@
 # Sprint 2, Week 4 evidence index
 
-Team THE MOON PROJECT, Stellar Philippines chapter, Instawards Sprint 2. Branch `sprint-2-week-4`. The live Render service still runs the Week 3 build, so the Week 4 pages run locally or on a deploy of this branch.
+Team THE MOON PROJECT, Stellar Philippines chapter, Instawards Sprint 2. Branch `sprint-2-week-4`. The live service at `omnipay.website` deploys from that branch, so the Week 4 pages and endpoints are live there. `/reconciliation.html` and `/retry-queue.html` ask for the admin key.
 
 ## Deliverables
 
@@ -44,4 +44,3 @@ Link to be added after the video is uploaded.
 
 - The over-cap and paused cases are covered by contract tests and were not run on Testnet.
 - The 2 remaining `cargo audit` advisories and the 18 moderate `npm audit` findings are explained in [`audit-readiness.md`](audit-readiness.md).
-- The Week 4 build is not deployed to Render.

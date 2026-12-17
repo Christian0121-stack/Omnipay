@@ -41,7 +41,7 @@ A bad signature stops the call with a crypto error that the tests treat as an in
 
 ### 3.2 JavaScript tests
 
-`npm test`: 14 suites, 364 passed, 5 skipped, 369 total. The 5 skipped tests are the live relay tests. They run only with `RUN_LIVE_SMS_TESTS=true`.
+`npm test`: 15 suites, 368 passed, 5 skipped, 373 total. The 5 skipped tests are the live relay tests. They run only with `RUN_LIVE_SMS_TESTS=true`.
 
 ### 3.3 cargo clippy
 
@@ -76,7 +76,7 @@ The 7 warnings are not vulnerabilities. Three are unmaintained crates (`chrono`,
 | Before `npm audit fix` | 31 | 27 | 2 | 2 |
 | After `npm audit fix` | 18 | 18 | 0 | 0 |
 
-The saved outputs are [`npm-audit-week4-before.txt`](npm-audit-week4-before.txt) and [`npm-audit-week4-after.txt`](npm-audit-week4-after.txt). `npm test` gave the same 364 passed and 5 skipped after the fix.
+The saved outputs are [`npm-audit-week4-before.txt`](npm-audit-week4-before.txt) and [`npm-audit-week4-after.txt`](npm-audit-week4-after.txt). `npm test` gave the same 368 passed and 5 skipped after the fix.
 
 The 18 moderate findings left are in `minimatch` inside Jest, which is test tooling and is not part of the server that runs on Render. Clearing them needs `npm audit fix --force`, which moves `babel-jest` to a new major version. That is a breaking change to the test setup, so it was not applied.
 

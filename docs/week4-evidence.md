@@ -17,7 +17,7 @@ Team THE MOON PROJECT, Stellar Philippines chapter, Instawards Sprint 2. Branch 
 | Suite | Result |
 | --- | --- |
 | Contract tests (`cargo test`) | 84 passed, 0 failed (30 + 8 + 11 + 35) |
-| JavaScript tests (`npm test`) | 14 suites, 364 passed, 5 skipped. The 5 skipped are live relay tests that run only with `RUN_LIVE_SMS_TESTS=true` |
+| JavaScript tests (`npm test`) | 15 suites, 368 passed, 5 skipped. The 5 skipped are live relay tests that run only with `RUN_LIVE_SMS_TESTS=true` |
 
 ## Documentation
 

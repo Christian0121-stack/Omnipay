@@ -631,6 +631,7 @@ Sends a payment that the user signed. The relay checks the signature, then calls
 | `409` | `key-not-registered` | The user's key is not registered in the contract yet. Call `POST /api/wallet/register-key` first |
 | `422` | `self-send`, `insufficient-balance`, `signer-not-enabled` and others (+ `detail`) | Business-rule or settlement failure |
 | `422` | `signature-expired`, `expiry-too-far`, `nonce-used`, `invalid-signature`, `key-not-registered`, `signature-required`, `already-settled`, `contract-paused`, `over-cap` | The contract rejected the call. A signature that does not match the payload gives `invalid-signature` |
+| `202` | `queued` (+ `queued: true`, `status`, `detail`, `relayId`) | The settlement failed for a temporary reason and the payment is waiting in the retry queue. It is not an error and nothing is lost. The signature expiry still applies to the retry, so a payment that stays queued past `expiresAt` ends as `failed` |
 | `503` | `settlement-unavailable` / `sep10-disabled` | Settlement or SEP-10 is not configured |
 | `500` | `internal error` | Unhandled exception |
 

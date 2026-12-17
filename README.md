@@ -123,7 +123,7 @@ The Week 4 code is on the `sprint-2-week-4` branch. The live Render service stil
 - **Durable retry queue:** a payment that fails for a temporary reason, such as a busy network or a timeout, is stored in Firestore and retried with a growing delay instead of being dropped. One job per payment, a lease so that two workers never take the same job, a check of every earlier transaction hash before sending again, and the contract's own `already-settled` check keep a payment from being settled twice. The relay record gets the new status `queued`, and the user is told by SMS or by an HTTP `202` answer. A forced-failure demo (two forced failures, settled on the third attempt, no duplicate settlement) and `/retry-queue.html` are described in [`docs/retry-queue.md`](docs/retry-queue.md).
 - **Negative-path tests:** the contract's 84 tests cover tampered, expired, replayed, over-cap, paused and unregistered or revoked key requests. [`docs/negative-paths.md`](docs/negative-paths.md) lists the tests for each case and the evidence seen on Testnet. The over-cap and paused cases are covered by tests only and were not run on Testnet.
 - **Static checks:** `cargo clippy --all-targets` reports no warnings. The only lint that fired, `too_many_arguments` on the contract functions, is allowed at the top of `contract/src/lib.rs`, because fewer arguments would change the interface of the deployed contract.
-- **Tests:** 84 contract tests and 364 passing JavaScript tests. The 5 skipped tests are the live relay tests, which run only when enabled.
+- **Tests:** 84 contract tests and 368 passing JavaScript tests. The 5 skipped tests are the live relay tests, which run only when enabled.
 - **Documentation:** [`docs/sequence-diagrams.md`](docs/sequence-diagrams.md) draws the main flows.
 - **Audit-Readiness Pack and evidence index:** [`docs/audit-readiness.md`](docs/audit-readiness.md) lists the checks run, their results, the advisories left open with reasons, and the known limits. [`docs/week4-evidence.md`](docs/week4-evidence.md) links every Week 4 deliverable to its evidence.
 
@@ -740,7 +740,7 @@ Firestore holds application state only. The Stellar Testnet is the authoritative
 - [x] Durable Firestore retry queue, with a forced-failure demo that settled on the third attempt and created no duplicate settlement
 - [x] Negative-path matrix for tampered, expired, replayed, over-cap, paused and unregistered key requests (84 contract tests)
 - [x] `cargo clippy --all-targets` with no warnings
-- [x] 364 JavaScript tests passing (5 live tests skipped unless enabled)
+- [x] 368 JavaScript tests passing (5 live tests skipped unless enabled)
 
 **Sprint 2, Week 3** - Contract v3 with a key registry and signed settlement, in-place upgrade, SEP-10 wallet sessions.
 

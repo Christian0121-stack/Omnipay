@@ -166,6 +166,8 @@ Signed with the sender's Stellar secret key and verified with the registered `wa
 | GET | `/api/activity` | Firebase token | Activity feed and devices |
 | POST | `/api/settlement-preview` | Firebase token | Simulate a settlement and return the estimated fee |
 | POST | `/api/admin/settlement-preview` | `X-Admin-Key` | Simulate a settlement between two users, with resources and fee-cap check |
+| GET | `/api/admin/reconciliation` | `X-Admin-Key` | Latest reconciliation run and the rows that need attention |
+| GET | `/api/admin/retry-queue` | `X-Admin-Key` | Retry queue counts and jobs |
 
 ---
 
@@ -370,6 +372,7 @@ In v2 mode `sorobanTxHash` equals `txHash`. In v1 mode `sorobanTxHash` is `null`
 | `404` | `recipient not found` | `recipientId` does not resolve to a user with a wallet |
 | `422` | `insufficient-balance`, `self-send`, `settlement-not-configured`, `signer-not-enabled`, `stellar-failed` (+ `detail`) | Business-rule or Stellar failure |
 | `422` | `duplicate-request`, `contract-paused`, `over-cap`, `transaction-failed`, `confirmation-timeout`, `submit-error`, `settlement-failed` (+ `detail`) | v2 mode: the contract or the submission rejected the settlement |
+| `202` | `queued` (+ `ok: false`, `queued: true`, `status: "queued"`, `detail`) | The settlement failed for a temporary reason and was stored in the retry queue (§5.8). It is retried automatically, so the request must not be sent again. The final result appears in `GET /api/my-transactions` |
 | `500` | `internal error` | Unhandled exception |
 
 Every error response includes the `relayId` of the record created for the request. `429` `{ "error": "too many requests, please try again later" }` is returned above 20 requests per minute.
@@ -793,6 +796,71 @@ Simulates a settlement between two users without submitting a transaction. The d
 
 ---
 
+### 5.7 `GET /api/admin/reconciliation`
+
+The latest reconciliation run and the rows that need attention. The data is written by `node scripts/run-indexer.js` (see [docs/reconciliation.md](docs/reconciliation.md)), so this endpoint shows the result of the latest run and does not compute anything per request. It shares the admin action limit (60 per 10 minutes).
+
+**Response `200`:**
+```json
+{
+  "run": {
+    "at": 1797120000000,
+    "contractId": "CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM",
+    "summary": {
+      "total": 438,
+      "checked": 141,
+      "matched": 141,
+      "mismatch": 0,
+      "missingOnChain": 0,
+      "notChecked": 295,
+      "orphanChainEvents": 2,
+      "statusMismatch": 0,
+      "matchedPercent": 100
+    },
+    "indexed": { "fetched": 147, "settled": 143 },
+    "coverageFromMs": 1796637000000
+  },
+  "flagged": []
+}
+```
+`run` is `null` before the first run. `flagged` holds up to 200 rows, newest first, with the status `mismatch`, `missing_on_chain`, `orphan_chain_event` or `status_mismatch`. Each row has `kind`, `relayId`, `txHash`, `channel`, `createdAt`, `checkedAt`, `status`, `reasons` (for example `amount`, `recipient`, `sender`, `no-relay-record`) and `details` (the relay value and the chain value). The response has `Cache-Control: no-store`. The values above are an example.
+
+**Errors:** `401` `unauthorized` · `503` admin endpoints disabled · `500` `internal error`
+
+### 5.8 `GET /api/admin/retry-queue`
+
+The jobs in the retry queue. The page `/retry-queue.html` reads this endpoint. It shares the admin action limit.
+
+**Response `200`:**
+```json
+{
+  "counts": { "pending": 0, "processing": 0, "done": 1, "dead": 0, "review": 0 },
+  "jobs": [
+    {
+      "relayId": "relayDocId123",
+      "requestId": "5f87f550cc7e6328ec...",
+      "mode": "api",
+      "amount": 5,
+      "status": "done",
+      "attempts": 3,
+      "maxAttempts": 6,
+      "nextAttemptAt": null,
+      "lastError": null,
+      "lastErrorCode": null,
+      "txHash": "24f1a84cd3b0...",
+      "createdAt": 1797120000000,
+      "updatedAt": 1797120037000,
+      "history": []
+    }
+  ]
+}
+```
+`status` is `pending` (waiting for its next attempt), `processing` (a worker holds the lease), `done` (settled), `dead` (all attempts used) or `review` (the contract says the request was settled but no transaction hash could be found, so it needs a person to look). `jobs` holds the 50 most recently updated jobs. The values above are an example.
+
+**Errors:** `401` `unauthorized` · `503` `{ "error": "retry queue is off" }` when `RETRY_QUEUE=off` or `SETTLEMENT_MODE` is not `v2` · `500` `internal error`
+
+---
+
 ## 6. User endpoints (Firebase ID token)
 
 All endpoints in this section require `Authorization: Bearer <Firebase ID token>`. Missing header → `401` `{ "error": "authentication required" }`. Invalid or expired token → `401` `{ "error": "invalid or expired session" }`.
@@ -885,6 +953,7 @@ received → validated → submitted → failed
 | `confirmed` | Payment accepted by Stellar Testnet (`txHash` stored) |
 | `settled` | Payment recorded; Soroban record written (or attempted, see `sorobanRecordStatus`) |
 | `failed` | Settlement or processing could not be completed |
+| `queued` | The settlement failed for a temporary reason and is waiting in the retry queue. It continues to `confirmed` and `settled`, or ends as `failed` with the detail `retry-exhausted` |
 
 Each record keeps `statusHistory` (status, timestamp, optional `detail`). Common `detail` values: `signature-required`, `no-registered-signing-key`, `bad-signature:<reason>`, `duplicate-request`, `nonce-reused`, `invalid-requestid`, `claim-error`, `pin-locked`, `wallet-not-setup`, `incorrect-pin`, `recipient-not-found`, `insufficient-balance`, `self-send`, `unknown-sender`, `malformed-command`, `malformed-transaction`, `sender-not-found`, `xdr-mismatch:<reason>`, `settlement-signer-not-configured`, `settlement-signer-not-enabled`, `internal-error`.
 

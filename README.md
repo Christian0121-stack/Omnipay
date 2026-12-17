@@ -42,6 +42,8 @@ Network: Testnet. Test XLM only, no real money.
 | Retry queue | [`docs/retry-queue.md`](docs/retry-queue.md) |
 | Negative-path tests | [`docs/negative-paths.md`](docs/negative-paths.md) |
 | Sequence diagrams | [`docs/sequence-diagrams.md`](docs/sequence-diagrams.md) |
+| Audit-Readiness Pack | [`docs/audit-readiness.md`](docs/audit-readiness.md) |
+| Week 4 evidence index | [`docs/week4-evidence.md`](docs/week4-evidence.md) |
 | Stellar TOML (SEP-1) | https://omnipay.website/.well-known/stellar.toml |
 | TypeScript bindings for contract v2 | [`bindings/omnipay-settlement`](bindings/omnipay-settlement) |
 | SMS gateway number (send test SMS here) | `09612490625` (+63 961 249 0625) |
@@ -123,6 +125,7 @@ The Week 4 code is on the `sprint-2-week-4` branch. The live Render service stil
 - **Static checks:** `cargo clippy --all-targets` reports no warnings. The only lint that fired, `too_many_arguments` on the contract functions, is allowed at the top of `contract/src/lib.rs`, because fewer arguments would change the interface of the deployed contract.
 - **Tests:** 84 contract tests and 364 passing JavaScript tests. The 5 skipped tests are the live relay tests, which run only when enabled.
 - **Documentation:** [`docs/sequence-diagrams.md`](docs/sequence-diagrams.md) draws the main flows.
+- **Audit-Readiness Pack and evidence index:** [`docs/audit-readiness.md`](docs/audit-readiness.md) lists the checks run, their results, the advisories left open with reasons, and the known limits. [`docs/week4-evidence.md`](docs/week4-evidence.md) links every Week 4 deliverable to its evidence.
 
 ## What Week 3 added (Sprint 1)
 

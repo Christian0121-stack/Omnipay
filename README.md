@@ -45,7 +45,7 @@ Network: Testnet. Test XLM only, no real money.
 | Architecture | [`docs/architecture.md`](docs/architecture.md) |
 | Audit-Readiness Pack | [`docs/audit-readiness.md`](docs/audit-readiness.md) |
 | Week 4 evidence index | [`docs/week4-evidence.md`](docs/week4-evidence.md) |
-| Week 4 public demo | https://canva.link/umrg969ll2nfq6r |
+| Week 4 public demo | https://drive.google.com/file/d/1M5ISP6j-owfi2LNVMnorkmBJMfsM2VKF/view?usp=sharing |
 | Stellar TOML (SEP-1) | https://omnipay.website/.well-known/stellar.toml |
 | TypeScript bindings for contract v2 | [`bindings/omnipay-settlement`](bindings/omnipay-settlement) |
 | SMS gateway number (send test SMS here) | `09612490625` (+63 961 249 0625) |

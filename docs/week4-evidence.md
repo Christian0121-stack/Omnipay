@@ -39,7 +39,7 @@ Team THE MOON PROJECT, Stellar Philippines chapter, Instawards Sprint 2. Branch 
 
 ## Public demo video
 
-https://canva.link/umrg969ll2nfq6r
+https://drive.google.com/file/d/1M5ISP6j-owfi2LNVMnorkmBJMfsM2VKF/view?usp=sharing
 
 ## Not covered
 

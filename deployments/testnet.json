@@ -1,0 +1,99 @@
+{
+  "network": "testnet",
+  "passphrase": "Test SDF Network ; September 2015",
+  "rpc": "https://soroban-testnet.stellar.org",
+  "deployments": [
+    {
+      "label": "existing-20261122",
+      "contractId": "CCR4IAHHPOKX6SEM2ED5N5AKIO4QRBEJ7AA5UH4LZYBUTRAIH7XTD6TH",
+      "wasmHash": "0782efec976eda8c2ebc68ef34d2ec0b9b9d93a931f21781495a7e3bc2a87e4c",
+      "deployTxHash": null,
+      "deployer": "GDRKLBUOR6LBULFBS4YAMQ6EPWESVMTV7ETKZDD4WCHMTQ7HTZPSCC7G",
+      "wasmFile": "onchain.wasm",
+      "gitCommit": "0bff9a7",
+      "deployedAt": "2026-11-22T10:03:28.691Z",
+      "explorer": {
+        "contract": "https://stellar.expert/explorer/testnet/contract/CCR4IAHHPOKX6SEM2ED5N5AKIO4QRBEJ7AA5UH4LZYBUTRAIH7XTD6TH",
+        "tx": null
+      }
+    },
+    {
+      "label": "existing-20261122",
+      "contractId": "CCR4IAHHPOKX6SEM2ED5N5AKIO4QRBEJ7AA5UH4LZYBUTRAIH7XTD6TH",
+      "wasmHash": "0782efec976eda8c2ebc68ef34d2ec0b9b9d93a931f21781495a7e3bc2a87e4c",
+      "deployTxHash": null,
+      "deployer": "GDRKLBUOR6LBULFBS4YAMQ6EPWESVMTV7ETKZDD4WCHMTQ7HTZPSCC7G",
+      "wasmFile": "onchain.wasm",
+      "gitCommit": "0bff9a7",
+      "deployedAt": "2026-11-22T10:04:49.999Z",
+      "explorer": {
+        "contract": "https://stellar.expert/explorer/testnet/contract/CCR4IAHHPOKX6SEM2ED5N5AKIO4QRBEJ7AA5UH4LZYBUTRAIH7XTD6TH",
+        "tx": null
+      }
+    },
+    {
+      "label": "v1-rebuild-test",
+      "contractId": "CCNPMDKK5NCPGGDVA2IMB3KPTOLAWZNHUGYS7BCRCF2SPCNWKNOHRPA2",
+      "wasmHash": "0782efec976eda8c2ebc68ef34d2ec0b9b9d93a931f21781495a7e3bc2a87e4c",
+      "deployTxHash": "f6141313b941c0c0d0ad31baf15999c14014c3c81246c53ccbe50f062e67cfff",
+      "deployer": "GDRKLBUOR6LBULFBS4YAMQ6EPWESVMTV7ETKZDD4WCHMTQ7HTZPSCC7G",
+      "wasmFile": "omnipay_settlement.optimized.wasm",
+      "gitCommit": "0bff9a7",
+      "deployedAt": "2026-11-22T10:07:54.553Z",
+      "explorer": {
+        "contract": "https://stellar.expert/explorer/testnet/contract/CCNPMDKK5NCPGGDVA2IMB3KPTOLAWZNHUGYS7BCRCF2SPCNWKNOHRPA2",
+        "tx": "https://stellar.expert/explorer/testnet/tx/f6141313b941c0c0d0ad31baf15999c14014c3c81246c53ccbe50f062e67cfff"
+      }
+    },
+    {
+      "label": "v2",
+      "contractId": "CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM",
+      "wasmHash": "f002a6599adfd944cd983a401ff4a594aa8481d398f508a4e6d79d863178bf6d",
+      "deployTxHash": "56bedbfd167b2ffd6b351ed3b4b705f991017f944152ded78bd1166b510da157",
+      "deployer": "GDRKLBUOR6LBULFBS4YAMQ6EPWESVMTV7ETKZDD4WCHMTQ7HTZPSCC7G",
+      "wasmFile": "omnipay_settlement.optimized.wasm",
+      "gitCommit": "a89bb90",
+      "deployedAt": "2026-11-23T07:50:28.164Z",
+      "explorer": {
+        "contract": "https://stellar.expert/explorer/testnet/contract/CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM",
+        "tx": "https://stellar.expert/explorer/testnet/tx/56bedbfd167b2ffd6b351ed3b4b705f991017f944152ded78bd1166b510da157"
+      }
+    },
+    {
+      "label": "v3",
+      "contractId": "CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM",
+      "wasmHash": "709f63c11e06d52313d1ea187a92673203cd38609cdd1b54598c8ab44eb53f0c",
+      "deployTxHash": null,
+      "uploadTxHash": "8736624c038e554961cf2fd6b5a3f09ef5a9ece17ae34fafb9025177701b0a0e",
+      "upgradeTxHash": "0625b28e558d1b7116cb53296e9eb45ba73cd08fb0c86fbcb1435a4bbb2b2213",
+      "upgradedFrom": "f002a6599adfd944cd983a401ff4a594aa8481d398f508a4e6d79d863178bf6d",
+      "deployer": "GDRKLBUOR6LBULFBS4YAMQ6EPWESVMTV7ETKZDD4WCHMTQ7HTZPSCC7G",
+      "wasmFile": "omnipay_settlement.wasm",
+      "gitCommit": "f5b5976",
+      "deployedAt": "2026-12-07T09:49:24.000Z",
+      "explorer": {
+        "contract": "https://stellar.expert/explorer/testnet/contract/CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM",
+        "tx": "https://stellar.expert/explorer/testnet/tx/0625b28e558d1b7116cb53296e9eb45ba73cd08fb0c86fbcb1435a4bbb2b2213",
+        "uploadTx": "https://stellar.expert/explorer/testnet/tx/8736624c038e554961cf2fd6b5a3f09ef5a9ece17ae34fafb9025177701b0a0e"
+      }
+    },
+    {
+      "label": "v3-rotate-key",
+      "contractId": "CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM",
+      "wasmHash": "3e36711509886503ed670593e80a2d8943e1d69f0eab0c5b3b1d5c39a69ad6f4",
+      "deployTxHash": null,
+      "uploadTxHash": "46d29537c146dd4e2664a6bbae45a863c9c1eab2c498a14be063cdbe078cb54d",
+      "upgradeTxHash": "66bf798f2e0cc4d71c8982c73bedaa2aebb9962272c8ec804425d76d74adbe71",
+      "upgradedFrom": "709f63c11e06d52313d1ea187a92673203cd38609cdd1b54598c8ab44eb53f0c",
+      "deployer": "GDRKLBUOR6LBULFBS4YAMQ6EPWESVMTV7ETKZDD4WCHMTQ7HTZPSCC7G",
+      "wasmFile": "omnipay_settlement.wasm",
+      "gitCommit": "6170008",
+      "deployedAt": "2026-12-11T02:58:11.000Z",
+      "explorer": {
+        "contract": "https://stellar.expert/explorer/testnet/contract/CB6MGNV7JM7HFP6AUBMLQMK42P3MTBKLLRF577ZWKIXG4UIIGEJ3TPAM",
+        "tx": "https://stellar.expert/explorer/testnet/tx/66bf798f2e0cc4d71c8982c73bedaa2aebb9962272c8ec804425d76d74adbe71",
+        "uploadTx": "https://stellar.expert/explorer/testnet/tx/46d29537c146dd4e2664a6bbae45a863c9c1eab2c498a14be063cdbe078cb54d"
+      }
+    }
+  ]
+}
